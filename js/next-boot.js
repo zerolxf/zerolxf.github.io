@@ -108,6 +108,14 @@ NexT.boot.motion = function() {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+  // The original Hexo pages share their navigation. Keep Home inside the blog.
+  const home = document.querySelector('.menu-item-home');
+  if (home) {
+    document.querySelector('.site-meta .brand').href = '/blog/';
+    home.querySelector('a').href = '/blog/';
+    home.insertAdjacentHTML('afterend',
+      '<li class="menu-item"><a href="/" rel="section"><i class="fa fa-book fa-fw"></i>知识库</a></li>');
+  }
   NexT.boot.registerEvents();
   NexT.boot.refresh();
   NexT.boot.motion();

@@ -1,0 +1,327 @@
+- title: BERT-of-Theseus
+  description: 如何逐步替换预训练模块，得到更小的 BERT？
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/BERT-of-Theseus/
+  keywords: 模型压缩 BERT-of-Theseus 大模型
+- title: ELECTRA
+  description: 让模型识别被替换的词，能提高预训练效率吗？
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/ELECTRA%20(Stanford%20University%20&%20Google%20Brain)/
+  keywords: 预训练 ELECTRA (Stanford University & Google Brain) 大模型
+- title: Linear Attention
+  description: 移除 Softmax 后，如何把注意力的计算量降到线性？
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/Linear%20Attention/
+  keywords: 注意力机制 Linear Attention 大模型 Transformer
+- title: Map Net
+  description: 从梯度方差出发，重新设计掩码位置的采样方法。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/Map%20Net-%E5%8C%97%E5%A4%A7/
+  keywords: 预训练 Map Net-北大 大模型
+- title: RealFormer
+  description: 在相邻的 Transformer 层之间传递注意力分数。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/RealFormer-%E8%B0%B7%E6%AD%8C/
+  keywords: 残差注意力 RealFormer-谷歌 大模型 Transformer
+- title: Performer
+  description: 用随机特征近似 Softmax 注意力，降低长序列的计算成本。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/Performer%20-%20Google%20&%20University%20of%20Cambridge/
+  keywords: 注意力机制 Performer - Google 大模型 Transformer
+- title: Synthesizer
+  description: 如果去掉查询与键的点积，注意力机制还能工作吗？
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/Synthesizer:%20Rethinking%20Self-Attention%20for%20Transformer%20Models%20(Google%20Research)/
+  keywords: 注意力机制 Synthesizer Rethinking Self-Attention for Transformer Models (Google Research) 大模型 Transformer
+- title: T-TA
+  description: 用文本自编码器一次计算所有位置的双向上下文表示。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/T-TA%20(Transformer-based%20Text%20Autoencoder)/
+  keywords: 文本表示 T-TA (Transformer-based Text Autoencoder) 大模型
+- title: UniLM
+  description: 用不同的注意力掩码，让同一个模型兼顾语言理解与生成。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/UNILM%20/
+  keywords: 预训练 UNILM Unified Pre-training for Language Understanding and Generation 大模型
+- title: T5
+  description: 把分类、翻译和问答都写成文本到文本的任务。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/T5-%E8%B0%B7%E6%AD%8C/
+  keywords: 迁移学习 T5-谷歌 大模型
+- title: 层次分解位置编码
+  description: 把已有的绝对位置编码扩展到更长的输入序列。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/%E5%B1%82%E6%AC%A1%E5%88%86%E8%A7%A3%E4%BD%8D%E7%BD%AE%E7%BC%96%E7%A0%81%20(Hierarchical%20Decomposition%20of%20Position%20Encoding)/
+  keywords: 位置编码 层次分解位置编码 (Hierarchical Decomposition of Position Encoding) 大模型 Transformer
+- title: 打造更强大的 Transformer
+  description: 多头注意力的低秩瓶颈，以及注意力头之间如何交换信息。
+  topic: 论文精读
+  date: '2023-08-08'
+  url: /2023/08/08/%E6%89%93%E9%80%A0%E6%9B%B4%E5%BC%BA%E5%A4%A7%E7%9A%84Transformer%20-%20Google/
+  keywords: 注意力机制 打造更强大的Transformer - Google 大模型 Transformer
+- title: Java 模拟58登录(二) 实现
+  description: Java
+  topic: 工程实践
+  date: '2018-01-28'
+  url: /2018/01/28/58login2/
+- title: 单元测试笔记
+  description: 单元测试 · TestNG · Mockito
+  topic: 工程实践
+  date: '2018-01-28'
+  url: /2018/01/28/%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E7%AC%94%E8%AE%B0/
+- title: 单元测试与Spring
+  description: 单元测试 · Spring · Mock
+  topic: 工程实践
+  date: '2018-01-28'
+  url: /2018/01/28/%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95/
+- title: webbench学习
+  description: Linux · webbench · 开源
+  topic: 工程实践
+  date: '2018-01-28'
+  url: /2018/01/28/webbench/
+- title: JSON 格式转换成Java对象
+  description: Jackson · Java
+  topic: 工程实践
+  date: '2018-01-28'
+  url: /2018/01/28/json2java/
+- title: 大小尾端
+  description: 计算机基础
+  topic: 工程实践
+  date: '2018-01-28'
+  url: /2018/01/28/%E5%A4%A7%E5%B0%8F%E5%B0%BE%E7%AB%AF/
+- title: Java 模拟 58登录 （一） 分析
+  description: Java
+  topic: 工程实践
+  date: '2018-01-17'
+  url: /2018/01/17/58login1/
+- title: c++书籍单
+  description: 阅读书单
+  topic: 随笔
+  date: '2016-11-09'
+  url: /2016/11/09/booklist/
+- title: Ubuntu 安装必备
+  description: Linux
+  topic: 工程实践
+  date: '2016-11-09'
+  url: /2016/11/09/list-md/
+- title: HDU 5730 Shell Necklace (16多校第一场fft+分治)
+  description: 数学 · FFT · CDQ 分治
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/hdu5730/
+- title: HDU 5729 Rigid Frameworks (16多校第一场)
+  description: 图论 · 连通图 · 连通图计数
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/HDU5729/
+- title: HDU 5727 Necklace (16多校第一场)
+  description: 图论 · 二分匹配
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/HDU5727/
+- title: HDU 5726 GCD (16多校第一场)
+  description: 随笔 · 技巧 · gcd
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/HDU5726/
+- title: HDU 5723 Abandoned country (16多校第一场)
+  description: 图论 · 最小生成树
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/HDU5723/
+- title: HDU 5728 PowMod (16多校第一场)
+  description: 数学 · 欧拉 · 欧拉函数
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/HDU5728/
+- title: HDU 5725 Game (16多校第一场)
+  description: 随笔 · 乱搞
+  topic: 算法题解
+  date: '2016-08-06'
+  url: /2016/08/06/HDU5725/
+- title: git使用小结
+  description: Git · 版本管理
+  topic: 工程实践
+  date: '2016-08-06'
+  url: /2016/08/06/git%E4%BD%BF%E7%94%A8%E5%B0%8F%E7%BB%93/
+- title: Division
+  description: 川大重大联合赛 · 第三场联合赛 · Tarjan · 最小路径覆盖
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/Division/
+- title: NightMare2
+  description: 川大重大联合赛 · 第三场联合赛 · 最短路
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/NightMare2/
+- title: 投票
+  description: 川大重大联合赛 · 第一场联合赛 · Tarjan
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/%E6%8A%95%E7%A5%A8/
+- title: easyproblem
+  description: 川大重大联合赛 · 第三场联合赛 · 最小路径覆盖
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/easyproblem/
+- title: 最短路(最短路+网络流)
+  description: 川大重大联合赛 · 第三场联合赛 · 网络流
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/%E6%9C%80%E7%9F%AD%E8%B7%AF(%E6%9C%80%E7%9F%AD%E8%B7%AF+%E7%BD%91%E7%BB%9C%E6%B5%81)/
+- title: 玛雅好简单(tarjan求桥)
+  description: 川大重大联合赛 · 第三场联合赛 · Tarjan
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/%E7%8E%9B%E9%9B%85%E5%A5%BD%E7%AE%80%E5%8D%95(%E6%A1%A5)/
+- title: meixiuxiu学图论
+  description: 川大重大联合赛 · 第三场联合赛 · 最小生成树
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/meixiuxiu%E5%AD%A6%E5%9B%BE%E8%AE%BA/
+- title: -0你的电脑炸了
+  description: 川大重大联合赛 · 第三场联合赛 · 拓扑序
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/-0%E4%BD%A0%E7%9A%84%E7%94%B5%E8%84%91%E7%82%B8%E4%BA%86/
+- title: 寻找fly的真迹
+  description: 川大重大联合赛 · 第三场联合赛 · 玄学
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/%E5%AF%BB%E6%89%BEfly%E7%9A%84%E7%9C%9F%E8%BF%B9/
+- title: 欧拉
+  description: 川大重大联合赛 · 第三场联合赛 · 欧拉
+  topic: 算法题解
+  date: '2016-06-07'
+  url: /2016/06/07/Euler/
+- title: 来签个到吧 (期望dp)
+  description: 川大重大联合赛 · 第一场联合赛 · 动态规划 DP
+  topic: 算法题解
+  date: '2016-05-24'
+  url: /2016/05/24/%E6%9D%A5%E7%AD%BE%E4%B8%AA%E5%88%B0%E5%90%A7/
+- title: 又见背包
+  description: 川大重大联合赛 · 第一场联合赛 · 动态规划 DP
+  topic: 算法题解
+  date: '2016-05-24'
+  url: /2016/05/24/%E5%8F%88%E8%A7%81%E8%83%8C%E5%8C%85/
+- title: 先锋看烟花
+  description: 川大重大联合赛 · 第二场联合赛 · 动态规划 DP · 单调队列优化dp
+  topic: 算法题解
+  date: '2016-05-24'
+  url: /2016/05/24/%E5%85%88%E9%94%8B%E7%9C%8B%E7%83%9F%E8%8A%B1/
+- title: Goozy搭积木
+  description: 川大重大联合赛 · 第二场联合赛 · 动态规划 DP
+  topic: 算法题解
+  date: '2016-05-23'
+  url: /2016/05/23/Goozy%E6%90%AD%E7%A7%AF%E6%9C%A8/
+- title: 任务
+  description: 川大重大联合赛 · 第二场联合赛 · 动态规划 DP
+  topic: 算法题解
+  date: '2016-05-23'
+  url: /2016/05/23/%E4%BB%BB%E5%8A%A1/
+- title: 修长廊
+  description: 川大重大联合赛 · 第二场联合赛 · 斜率dp
+  topic: 算法题解
+  date: '2016-05-23'
+  url: /2016/05/23/%E4%BF%AE%E9%95%BF%E5%BB%8A/
+- title: 雷神之路
+  description: 川大重大联合赛 · 第二场联合赛 · 动态规划 DP · 矩阵优化
+  topic: 算法题解
+  date: '2016-05-23'
+  url: /2016/05/23/%E9%9B%B7%E7%A5%9E%E4%B9%8B%E8%B7%AF/
+- title: Taosama和煎饼
+  description: 川大重大联合赛 · 第二场联合赛 · 动态规划 DP · 记忆化搜索
+  topic: 算法题解
+  date: '2016-05-23'
+  url: /2016/05/23/Taosama%E5%92%8C%E7%85%8E%E9%A5%BC/
+- title: 奶牛情书 (ac自动机+dp)
+  description: 动态规划 DP
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E5%A5%B6%E7%89%9B%E6%83%85%E4%B9%A6/
+- title: 奶牛硬盘
+  description: 川大重大联合赛 · 第一场联合赛 · 简单题
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E5%A5%B6%E7%89%9B%E7%A1%AC%E7%9B%98/
+- title: 联合第一场
+  description: 川大重大联合赛 · 第一场联合赛 · 总结
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E5%AD%97%E7%AC%A6%E4%B8%B2%E5%92%8C%E6%90%9C%E7%B4%A2%E8%A7%A3%E9%A2%98%E6%8A%A5%E5%91%8A/
+- title: 奶牛序列
+  description: 川大重大联合赛 · 第一场联合赛 · 后缀数组
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E5%A5%B6%E7%89%9B%E5%BA%8F%E5%88%97/
+- title: 第二场联合总结
+  description: 川大重大联合赛 · 第二场联合赛 · 总结
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/dp%E8%A7%A3%E9%A2%98%E6%8A%A5%E5%91%8A/
+- title: 奶牛合影
+  description: 川大重大联合赛 · 第一场联合赛 · 最小表示法
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E5%A5%B6%E7%89%9B%E5%90%88%E5%BD%B1/
+- title: TooEasy Or TooDifficult
+  description: 川大重大联合赛 · 第一场联合赛 · manacher · 异或
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/TooEasyOrTooDifficult/
+- title: DNA序列
+  description: 川大重大联合赛 · 第一场联合赛 · 状压 搜索
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/DNA%E5%BA%8F%E5%88%97/
+- title: 小冰和小娜
+  description: 川大重大联合赛 · 第一场联合赛 · 最短路
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E5%B0%8F%E5%86%B0%E5%92%8C%E5%B0%8F%E5%A8%9C/
+- title: 神舟的宝藏
+  description: 川大重大联合赛 · 第一场联合赛 · 数位dp
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E7%A5%9E%E8%88%9F%E7%9A%84%E5%AE%9D%E8%97%8F/
+- title: 表达式
+  description: 川大重大联合赛 · 第一场联合赛 · IDA*
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/%E8%A1%A8%E8%BE%BE%E5%BC%8F/
+- title: RunningPhoton's Nightmare
+  description: 川大重大联合赛 · 第一场联合赛 · 最短路
+  topic: 算法题解
+  date: '2016-05-11'
+  url: /2016/05/11/RunningPhoton'sNightmare/
+- title: 01的时间
+  description: 川大重大联合赛 · 第一场联合赛 · 动态规划 DP
+  topic: 算法题解
+  date: '2016-05-10'
+  url: /2016/05/10/01%E7%9A%84%E6%97%B6%E9%97%B4/
+- title: 单词替换
+  description: 川大重大联合赛 · 第一场联合赛 · KMP
+  topic: 算法题解
+  date: '2016-05-10'
+  url: /2016/05/10/%E5%8D%95%E8%AF%8D%E6%9B%BF%E6%8D%A2/
+- title: 双剑合并
+  description: 川大重大联合赛 · 第一场联合赛 · 01异或
+  topic: 算法题解
+  date: '2016-05-10'
+  url: /2016/05/10/%E5%8F%8C%E5%89%91%E5%90%88%E5%B9%B6/
+- title: 搭建博客感想
+  description: 博客搭建
+  topic: 随笔
+  date: '2016-04-16'
+  url: /2016/04/16/%E6%90%AD%E5%BB%BA%E5%8D%9A%E5%AE%A2%E6%84%9F%E6%83%B3/

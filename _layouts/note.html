@@ -1,0 +1,15 @@
+---
+layout: library
+---
+<article class="note">
+  <a class="back" href="/?topic={{ page.topic | url_encode }}">← {{ page.topic | escape }}</a>
+  <h1>{{ page.title | escape }}</h1>
+  <div class="info">
+    <time datetime="{{ page.date | date: '%Y-%m-%d' }}">{{ page.date | date: '%Y.%m.%d' }}</time>
+    {% if page.source %}<a href="{{ page.source | escape }}">阅读原文 ↗</a>{% endif %}
+    <button type="button" id="copy" hidden>复制链接</button>
+  </div>
+  {% if page.description %}<p class="lead">{{ page.description | escape }}</p>{% endif %}
+  <div class="prose">{{ content }}</div>
+  <a class="back bottom" href="/">← 返回知识库</a>
+</article>

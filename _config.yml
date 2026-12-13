@@ -1,0 +1,26 @@
+title: zerolxf 的知识库
+description: 论文精读、工程实践、算法题解与随笔。
+url: https://zerolxf.github.io
+timezone: Asia/Shanghai
+markdown: kramdown
+kramdown:
+  input: GFM
+  math_engine: mathjax
+collections:
+  notes:
+    output: true
+    permalink: /notes/:name/
+defaults:
+  - scope:
+      path: ""
+      type: notes
+    values:
+      layout: note
+      topic: 随笔
+exclude:
+  - README.md
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+  - node_modules
+  - scripts
