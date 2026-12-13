@@ -138,7 +138,7 @@ time { font:14px var(--mono); letter-spacing:.01em }
   #topics button { font-size:14px }
   #topics span { font-size:11px; margin-left:0 }
   #entries a { display:block; padding:19px 0 }
-  .summary h2 { font-size:21px }
+  .summary h2 { font-size:21px; text-wrap:balance }
   .summary p { font-size:14px }
   .meta { flex-direction:row; gap:16px; align-items:center; font-size:12px; margin-top:10px }
   .meta time { font-size:12px }
@@ -162,3 +162,75 @@ time { font:14px var(--mono); letter-spacing:.01em }
   #pages a { min-width:29px }
 }
 @media (prefers-reduced-motion:reduce) { .go { transition:none } }
+
+/* AI 与 Agent 精读 */
+.feature { display:inline-flex; align-items:baseline; gap:10px; margin-top:18px; color:var(--accent); font-size:15px; font-weight:600 }
+.feature span { font-size:13px; font-weight:400 }
+.feature:hover,.sources a:hover,.scope a:hover { text-decoration:underline; text-underline-offset:4px }
+.collection h1 { font-size:clamp(42px,4.6vw,61px); letter-spacing:.01em }
+.collection .range { margin-top:9px; font-size:13px; color:var(--muted) }
+.collection time { font-size:inherit }
+.picks { display:grid; grid-template-columns:1fr 1fr; padding:20px 0; border-block:1px solid var(--line); margin:0 0 24px }
+.picks a,.more a:first-child { text-wrap:balance; font:700 19px/1.6 var(--serif); padding-right:20px }
+.picks a+a { border-left:1px solid var(--line); padding-left:36px; padding-right:0 }
+.picks span,.more span { display:block; color:var(--accent); font:15px/1.5 Georgia,var(--serif); margin-bottom:6px }
+.filters { display:flex; gap:12px; align-items:stretch; min-width:0 }
+.filters select { min-width:0; background:var(--paper); border:1px solid var(--line); border-radius:8px; font-family:inherit; font-size:14px; color:var(--text); padding:0 8px; cursor:pointer }
+.readings .meta div { min-width:115px; text-align:right }
+.readings .meta time { display:block; margin-top:3px }
+.readings .meta span { min-width:7em }
+.readings .meta { gap:19px }
+.reading .info { padding-bottom:18px }
+.sources,.scope { font-size:14px; color:var(--muted); line-height:1.8; margin-top:18px }
+.sources a,.scope a { color:var(--tag) }
+.sources>a { display:inline-block; font:18px/1.45 Georgia,var(--serif); margin:4px 0 }
+.sources time { font-size:13px }
+.attribution { color:var(--muted); margin:-20px 0 26px; font-size:14px }
+.more { border-top:1px solid var(--line); padding-top:24px; display:grid; gap:23px }
+.scope summary { cursor:pointer; color:var(--text) }
+.scope p { margin-top:12px; max-width:56em }
+@media(max-width:940px) {
+  .filters { gap:8px }
+  .readings .tools { gap:9px }
+  .readings .meta { gap:9px }
+  .picks a+a { padding-left:20px }
+}
+@media(max-width:790px) {
+  .filters select { flex:none }
+  .readings #topics { justify-content:flex-start; gap:24px }
+  .readings .meta span { text-align:right }
+  .picks a { font-size:17px }
+}
+@media(max-width:620px) {
+  .bar nav { gap:13px }
+  .feature { margin-top:9px; font-size:13px }
+  .feature { background:var(--paper); padding:2px 4px 2px 0; gap:7px; border-radius:3px }
+  .collection h1 { font-size:36px }
+  .collection .range { font-size:12px }
+  .picks { grid-template-columns:1fr; gap:15px; padding:16px 0; margin-bottom:19px }
+  .picks a,.picks a+a { border:0; padding:0; font-size:16px }
+  .picks span { font-size:14px; margin-bottom:2px }
+  .readings #topics { justify-content:space-between; gap:6px }
+  .readings .tools { gap:0 }
+  .readings .meta span { text-align:left; min-width:0 }
+  .readings .meta div { display:flex; flex:1; justify-content:space-between; align-items:center; min-width:0 }
+  .readings .meta time { margin:0 }
+  .reading .info { font-size:13px; flex-wrap:wrap }
+  .sources { font-size:13px }
+  .sources>a { font-size:17px }
+  .filters select { max-width:38%; font-size:13px; padding:0 5px }
+  .filters .search { padding:0 7px; gap:6px }
+  .filters input::placeholder { font-size:13px }
+}
+@media(max-width:410px) {
+  .bar nav a.icon { display:none }
+  .icon+.icon { margin-left:0 }
+}
+@media(max-width:355px) {
+  .intro { min-height:220px }
+  .picks a { font-size:15px }
+  .bar nav { font-size:13px; gap:9px }
+  .bar .old svg { display:none }
+  .wordmark { font-size:22px; gap:5px }
+  .readings .meta { font-size:11px }
+}

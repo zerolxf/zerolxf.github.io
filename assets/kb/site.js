@@ -31,16 +31,19 @@
   const search = $('#search');
   const topics = Array.from(document.querySelectorAll('#topics button'));
   const pages = $('#pages');
-  const perPage = 10;
+  const subject = $('#subject');
+  const groupKey = subject ? 'author' : 'topic';
+  const perPage = Number(library.dataset.perPage) || 10;
   const normalize = text => text.normalize('NFKC').toLowerCase();
   const entries = Array.from(document.querySelectorAll('#entries li'), li => ({
-    li, topic: li.dataset.topic,
+    li, topic: li.dataset.topic, subject: li.dataset.subject,
     text: normalize(li.textContent + ' ' + li.dataset.keywords)
   }));
   let topic = '';
   function address(n) {
     const params = new URLSearchParams();
-    if (topic) params.set('topic', topic);
+    if (topic) params.set(groupKey, topic);
+    if (subject?.value) params.set('topic', subject.value);
     if (search.value.trim()) params.set('q', search.value.trim());
     if (n > 1) params.set('page', n);
     return location.pathname + (params.size ? '?' + params : '');
@@ -48,14 +51,15 @@
   function render(requestedPage, change) {
     const query = normalize(search.value.trim());
     const words = query.split(/\s+/);
-    const found = entries.filter(e => (!topic || topic === e.topic) && words.every(w => e.text.includes(w)));
+    const found = entries.filter(e => (!topic || topic === e.topic) &&
+      (!subject?.value || e.subject === subject.value) && words.every(w => e.text.includes(w)));
     const count = Math.ceil(found.length / perPage);
     const page = Math.max(1, Math.min(count, requestedPage));
     const offset = (page - 1) * perPage;
     const visible = new Set(found.slice(offset, offset + perPage));
     entries.forEach(item => { item.li.hidden = !visible.has(item); });
     topics.forEach(btn => btn.setAttribute('aria-pressed', btn.dataset.topic === topic));
-    $('.results').hidden = !query && found.length > 0;
+    $('.results').hidden = !query && !subject?.value && found.length > 0;
     $('.results span').textContent = found.length ? '找到 ' + found.length + ' 篇笔记' : '没有匹配的笔记，试试其他关键词。';
     pages.replaceChildren();
     pages.hidden = count < 2;
@@ -82,7 +86,11 @@
   }
   function restore() {
     const params = new URLSearchParams(location.search);
-    topic = topics.some(t => t.dataset.topic === params.get('topic')) ? params.get('topic') : '';
+    topic = topics.some(t => t.dataset.topic === params.get(groupKey)) ? params.get(groupKey) : '';
+    if (subject) {
+      const value = params.get('topic');
+      subject.value = Array.from(subject.options).some(o => o.value === value) ? value : '';
+    }
     search.value = params.get('q') || '';
     render(parseInt(params.get('page'), 10) || 1);
   }
@@ -99,9 +107,11 @@
     library.scrollIntoView();
     $('#entries li:not([hidden]) a')?.focus({preventScroll:true});
   });
+  subject?.addEventListener('change', () => render(1,'push'));
   search.addEventListener('input', () => render(1,'replace'));
   $('#clear').addEventListener('click', () => {
     search.value = '';
+    if (subject) subject.value = '';
     topic = '';
     render(1,'push');
     search.focus();

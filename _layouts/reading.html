@@ -1,0 +1,33 @@
+---
+layout: library
+---
+<article class="note reading">
+  <a class="back" href="/ai-agents/">← AI 与 Agent 精读</a>
+  <h1>{{ page.title | escape }}</h1>
+  <div class="info">
+    <a href="/ai-agents/?topic={{ page.topic | url_encode }}">{{ page.topic | escape }}</a>
+    <span>{% if page.extension %}延伸阅读{% else %}中文解读{% endif %}</span>
+    <button type="button" id="copy" hidden>复制链接</button>
+  </div>
+  <div class="sources">
+    <p>原文作者 {{ page.author | escape }}{% if page.coauthors %}、{{ page.coauthors | escape }}{% endif %} · <time datetime="{{ page.date | date: '%Y-%m-%d' }}">{{ page.date | date: '%Y.%m.%d' }}</time></p>
+    <a lang="en" href="{{ page.source | escape }}">{{ page.source_title | escape }} ↗</a>
+    {% for edition in page.editions %}
+    <p><a href="{{ edition.url | escape }}" title="{{ edition.title | escape }}">{{ edition.label }}{% if edition.label == '另一个标题' or edition.label == '核对来源' %} · {{ edition.title | escape }}{% else %}版本{% endif %} ↗</a></p>
+    {% endfor %}
+  </div>
+  <p class="lead">{{ page.description | escape }}</p>
+  <div class="prose">{{ content }}</div>
+  <p class="attribution">文末的「实践推演」是本站为解读原文设计的示例。</p>
+  {% assign siblings = site.readings | where: 'topic', page.topic | sort: 'date' | reverse %}
+  {% for item in siblings %}
+    {% if item.url == page.url %}
+      {% assign next_page = siblings[forloop.index] | default: siblings.first %}
+      {% break %}
+    {% endif %}
+  {% endfor %}
+  <nav class="more" aria-label="继续阅读">
+    {% if siblings.size > 1 %}<a href="{{ next_page.url }}"><span>同主题下一篇 · {{ page.topic | escape }}</span>{{ next_page.title | escape }} →</a>{% endif %}
+    <a class="back" href="/ai-agents/">← 全部 {{ site.readings.size }} 篇解读</a>
+  </nav>
+</article>

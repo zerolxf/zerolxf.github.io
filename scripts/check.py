@@ -43,3 +43,17 @@ for n in range(2, 8):
     page = Index(root / f"page/{n}/index.html")
     assert "/blog/" in page.links, n
 print(f"Checked {len(home.entries)} entries, including {len(legacy)} original URLs and 7 blog pages.")
+
+series = "/ai-agents/"
+assert series in home.links
+directory = Index(root / series.strip("/") / "index.html")
+articles = {series + path.parent.name + "/" for path in (root / series.strip("/")).glob("*/index.html")}
+assert articles and articles == set(directory.entries) and len(articles) == len(directory.entries)
+for url in articles:
+    page = Index(root / url.strip("/") / "index.html")
+    assert series in page.links and articles.intersection(page.links) - {url}, url
+    for link in page.links:
+        path = urlsplit(link).path
+        if path.startswith(series):
+            assert path == series or path in articles, link
+print(f"Checked {len(articles)} AI articles and their reading links.")

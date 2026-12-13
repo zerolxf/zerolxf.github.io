@@ -15,8 +15,8 @@
       if (localStorage.getItem('kb-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch (_) {}
   </script>
-  <link rel="stylesheet" href="/assets/kb/site.css">
-  <script src="/assets/kb/site.js" defer></script>
+  <link rel="stylesheet" href="/assets/kb/site.css?v=20261214">
+  <script src="/assets/kb/site.js?v=20261214" defer></script>
   {% if page.math %}
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"></script>
   {% endif %}
@@ -28,6 +28,7 @@
       <a href="/" class="wordmark"><img src="/assets/kb/book.svg" width="32" height="32" alt="">zerolxf</a>
       <nav aria-label="主导航">
         <a class="home" href="/"{% if page.url == '/' %} aria-current="page"{% endif %}>知识库</a>
+        <a class="series" href="/ai-agents/"{% if page.url == '/ai-agents/' %} aria-current="page"{% elsif page.collection == 'readings' %} aria-current="true"{% endif %}>AI 与 Agent</a>
         <a class="old" href="/blog/">旧博客<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
         <span class="divider"></span>
         <a class="icon" href="https://github.com/zerolxf" aria-label="GitHub 主页" title="GitHub">

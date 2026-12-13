@@ -10,7 +10,15 @@ collections:
   notes:
     output: true
     permalink: /notes/:name/
+  readings:
+    output: true
+    permalink: /ai-agents/:name/
 defaults:
+  - scope:
+      path: ""
+      type: readings
+    values:
+      layout: reading
   - scope:
       path: ""
       type: notes
