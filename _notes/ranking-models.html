@@ -4,10 +4,10 @@ title: "图解推荐排序模型"
 date: 2026-12-16
 topic: 论文精读
 permalink: /notes/ranking-models/
-description: "从多路特征交叉到长序列联合建模，通过 16 张完整结构图分析特征混合、历史读取与多候选复用。"
+description: "从特征交叉到长序列建模，沿计算路径对照 16 种方法的输入、张量变换与预测过程。"
 keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, 长序列, LRM, Dense Scaling, Sequence Scaling, MMCN, RankMixer, TokenMixer, MLP-Mixer, TokenMixer-Large, RecLoss, AttnRes4Rec, Attention Residuals, UniMixer, UniMixing-Lite, Sparse-Pertoken MoE, Transformer, Sparse Attention, MoBA, Linear Attention, Perceiver, STCA, Target Attention, OneTrans, HyFormer, MixFormer, HELIX]
 ---
-<link rel="stylesheet" href="/assets/notes/ranking-models/style.css?v=20261216-6">
+<link rel="stylesheet" href="/assets/notes/ranking-models/style.css?v=20261216-8">
 <div id="rk" lang="zh-CN">
 {% include ranking-models/outlines-1.html %}
 {% include ranking-models/outlines-2.html %}
@@ -24,6 +24,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 <nav class="idx-nav" aria-label="文章目录" id="rk-index">
 <div class="idx-title"><strong>文章目录</strong><a class="idx-up" href="#content" title="回到文章开头" aria-label="回到文章开头"><svg class="idx-top" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l7-7 7 7M12 5v15"/></svg></a><button type="button" class="idx-dismiss" aria-label="关闭目录"><svg class="idx-close" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button></div>
 <div class="idx-body">
+<div class="idx-shortcuts"><a href="#overview">整体架构</a><a href="#stack-example">组合实例</a><a href="#comparison">横向对比</a></div>
 <div class="idx-group">
 <a href="#dense" class="idx-chapter"><span>1</span> 特征交叉与稠密主干</a>
 <div class="idx-items">
@@ -69,8 +70,41 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 </div>
 <dialog id="rk-sections" aria-label="文章目录"></dialog>
 </div>
-<p>给定用户、候选物品、上下文和请求前的行为序列，排序模型估计当前曝光下的点击概率 ŷ。沿输入到预测的路径，可以比较<b>特征交互的范围、查询的来源和可共享的中间表示</b>。</p>
-<p class="guidance">图中尺寸为算例。插图支持放大和导出 SVG，公式可复制 LaTeX。展开各节末尾的推导与算例可查看算子细节和出处。</p>
+<h2 id="overview">排序模型的整体架构</h2>
+ <p>给定行为序列 <i>S</i> 和用户、候选、上下文等非序列特征 <i>F</i>，排序模型估计当前曝光下的点击概率。两类架构的关键差异在于<b>历史信息何时与候选特征交互</b>。分阶段模型先提取摘要，再进行特征交叉。联合模型在主干内部反复读取历史或更新特征。</p>
+ <p class="jump-links"><a href="#stack-example">完整组合实例</a><a href="#comparison">多模型对照</a><a href="#arch-03">转置与逆转置详图</a></p>
+<figure class="overview-pair" data-fig="图 A"><div class="plate p2">{% include ranking-models/overview-a.html %}
+{% include ranking-models/overview-b.html %}</div><figcaption><b>图 A</b>两类排序架构。左图的历史编码、潜变量聚合与目标注意力是三种读取方式。跨层聚合和稀疏专家分别作用于残差与前馈层，可与混合主干组合。右图的四条路径各自构成联合主干。</figcaption></figure>
+<details id="stack-example"><summary><strong>完整组合实例</strong><span>STCA × TokenMixer × Sparse MoE</span></summary><figure class="system" data-fig="图 B">{% include ranking-models/overview-stack.html %}<figcaption><b>图 B</b>一个端到端的工程算例。三层 STCA 将 4,096 个事件聚合成一行，与 7 个非序列位置组成 8 × 256 的输入。每行切为 8 片，每片 32 维。重排后，各位置执行一个常开专家与两个路由专家。此处尺寸与组合用于说明模块接口。</figcaption></figure></details>
+<section id="comparison"><h2>模型结构对照</h2>
+ <div class="cmp-tools" hidden><div class="cmp-switch" role="group" aria-label="对照主题"><button type="button" data-setcmp="end">端到端</button><button type="button" data-setcmp="dense">特征交叉</button><button type="button" data-setcmp="seq">历史读取</button><button type="button" data-setcmp="joint">联合主干</button><button type="button" data-setcmp="all">全部 16 种</button></div>
+ <div class="cmp-actions"><label>并排<select aria-label="并排模型数量"><option value="2">2 列</option><option value="3">3 列</option><option value="4">4 列</option></select></label>
+ <button type="button" class="cmp-type" aria-pressed="false">完整计算图</button><button type="button" class="cmp-view">放大对照图 ↗</button></div></div>
+ <div class="cmp-scroll" hidden><div class="cmp-grid"></div></div>
+ <div id="all-models"><table aria-label="16 种方法总表"><thead><tr><th>方法</th><th>交互对象与查询来源</th><th>层内操作与状态更新</th><th>主要计算或参数量</th><th>约束与取舍</th></tr></thead><tbody>
+<tr data-i="1" data-sec="1.1"><td><a href="#arch-01">MMCN</a></td><td>按组指定交互对象</td><td>各路投影后做逐维乘积，再拼接</td><td>穷举 G 组需要 G(G−1)/2 路</td><td>分支多时，参数与中间特征随之增加</td></tr>
+<tr data-i="2" data-sec="1.2"><td><a href="#arch-02">TokenMixer</a></td><td>同一编号的通道切片</td><td>按头收集切片，各位置独立 FFN</td><td>搬移 TD 个元素，另计 FFN</td><td>直接对 X 与 P(X) 求和要求 T = H</td></tr>
+<tr data-i="3" data-sec="1.3"><td><a href="#arch-03">MLP-Mixer</a></td><td>同一头，再回到同一位置</td><td>按头变换，逆置换后按位置变换</td><td>两次置换和两组前馈变换</td><td>D 须能被 H 整除，允许 T ≠ H</td></tr>
+<tr data-i="4" data-sec="1.4"><td><a href="#arch-04">AttnRes4Rec</a></td><td>同一位置的历层输出</td><td>沿深度做 softmax，再对原值加权</td><td>全量聚合约 O(TL²D)</td><td>须保留输入与前层分支增量</td></tr>
+<tr data-i="5" data-sec="1.5"><td><a href="#arch-05">UniMixer</a></td><td>块内通道和不同块</td><td>先乘局部矩阵，再以 G 混合各块</td><td>分块版混合参数 nB² + n²</td><td>混合权重由所有样本共用</td></tr>
+<tr data-i="6" data-sec="1.6"><td><a href="#arch-06">Sparse MoE</a></td><td>逐位置独立路由</td><td>常开分支加上样本选中的专家输出</td><td>等宽专家激活比例 k/E，含常开</td><td>还需计算路由和执行分发、收集</td></tr>
+<tr data-i="7" data-sec="2.1"><td><a href="#arch-07">Transformer</a></td><td>每个历史位置查询可见前缀</td><td>逐行聚合值，再经残差及 FFN 更新</td><td>单头每层 N(N+1)/2 对</td><td>历史较长时配对数增长较快</td></tr>
+<tr data-i="8" data-sec="2.2"><td><a href="#arch-08">滑窗注意力</a></td><td>每个位置读取最近 W 项</td><td>窗口内计算，层间传递更早的信息</td><td>单头每层不超过 NW 对</td><td>L 层最多覆盖 1 + L(W−1) 个位置</td></tr>
+<tr data-i="9" data-sec="2.3"><td><a href="#arch-09">MoBA</a></td><td>每个位置检索已完成的块</td><td>选 k 个历史块，加当前块的因果前缀</td><td>单头至多 N(k+1)B 对，另计路由</td><td>历史块先按平均键筛选，块内原值再参与注意力</td></tr>
+<tr data-i="10" data-sec="2.4"><td><a href="#arch-10">Linear Attention</a></td><td>核映射后的当前位置查询</td><td>新增键值写入 S 和 z，再以查询读出</td><td>每头 O(Nrdᵥ)，状态含 rdᵥ+r 项</td><td>核函数会改变相似度的定义</td></tr>
+<tr data-i="11" data-sec="2.5"><td><a href="#arch-11">Perceiver</a></td><td>M 个可学习槽位</td><td>槽位读取历史，再在槽位间自注意</td><td>每次读取 MN 对，槽内每层 M² 对</td><td>压缩后保留的信息受槽位数限制</td></tr>
+<tr data-i="12" data-sec="2.6"><td><a href="#arch-12">STCA</a></td><td>候选 x 与此前各层摘要</td><td>逐层读历史，拼接历层输出后接 RankMixer</td><td>单候选每头每层 N 对</td><td>历史投影可以复用，候选查询单独计算</td></tr>
+<tr data-i="13" data-sec="3.1"><td><a href="#arch-13">OneTrans</a></td><td>历史与特征拼接后的尾部查询</td><td>保留末尾若干行，读取全部可见前缀</td><td>每头每层至多 nℓ × nℓ₊₁ 对</td><td>掩码必须按原位置对齐，候选放在历史之后</td></tr>
+<tr data-i="14" data-sec="3.2"><td><a href="#arch-14">HyFormer</a></td><td>非序列特征和各路历史均值</td><td>分路交叉读取，再联合更新查询与特征</td><td>每头每层 Σₛ MₛNₛ 对</td><td>每组查询须与本路键值和掩码对齐</td></tr>
+<tr data-i="15" data-sec="3.3"><td><a href="#arch-15">MixFormer</a></td><td>由特征切分的 J 个查询头</td><td>先跨头混合，再逐头读历史和融合</td><td>每层所有头合计 JN 对</td><td>每个头只有一行查询，头宽约束切分粒度</td></tr>
+<tr data-i="16" data-sec="3.4"><td><a href="#arch-16">HELIX</a></td><td>候选特征与相关历史生成的表示</td><td>先压缩用户历史，再复用缓存更新候选</td><td>压缩另计，解码每头每层每候选 TNᵤ 对</td><td>共享缓存须与候选无关，压缩成本按请求分摊</td></tr>
+</tbody></table></div><p class="cmp-note">N 表示历史长度，T 表示特征位置数。配对数仅统计注意力中的查询与键，参数量及搬移量按相应算子列出。多候选的统一口径见<a href="#request">第 4 节</a>。</p>
+{% include ranking-models/compare-1.html %}
+{% include ranking-models/compare-5.html %}
+{% include ranking-models/compare-9.html %}
+{% include ranking-models/compare-13.html %}
+</section>
+<p class="guidance">各节主图可放大并导出 SVG，公式可复制 LaTeX。推导、算例与原文定位附在各节末尾。</p>
 <h2 id="dense"><i>1</i>特征交叉与稠密主干</h2>
 <p class="subtitle">Dense Scaling</p>
 <p>将语义相关的字段组合为一个特征单元（token），用 T 表示单元数，D 表示每个单元的宽度。主干扩展涉及四类设计选择，即交互范围、通道混合方式、层间信息传递和单样本激活的参数量。</p>
@@ -80,6 +114,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-01.html %}
 <figcaption><b>图 1</b>三组特征的两两交叉采用独立参数。以用户向量为例，它同时进入用户与物品、用户与上下文两条分支。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:235.9px" viewBox="0 0 122.867 13.948" width="235.9" height="26.8" role="img" aria-label="h_r=\phi_r\!\left((x_&#123;a_r}U_r)\odot(x_&#123;b_r}V_r)\right)"><use href="#reqn-2"/></svg></div><span class="enum">(1)</span></div>
 <p>第 r 路在同一维度上对齐两组向量，经逐元素乘积 ⊙ 和非线性函数 φᵣ 形成联合表示。底层嵌入仍由各路共享。<span class="qual">尚未核实与“MMCN 2024”对应的原文，图 1 为工程示例。</span></p>
 <div class="notes">
@@ -113,8 +148,10 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 <p>RankMixer 将每个 token 的通道均分为 H 片，再把不同 token 的同编号切片拼成一行。每个输出位置配备独立的前馈网络（Per-token FFN），在重排后的行内完成非线性交叉。<sup><a href="#ref-rk" aria-label="文献 3">[3]</a></sup></p>
 <figure class="system" id="system-02" data-fig="图 2">
 {% include ranking-models/system-02.html %}
-<figcaption><b>图 2</b>RankMixer 的完整前向过程。色块标记来源，蓝色虚线为残差。取 T = H = 3、D = 12，每个位置接收三组各 4 维的特征。</figcaption>
+<figcaption><b>图 2</b>RankMixer 的完整计算。每格表示 4 维。以物品的第 3 片 I₃ 为例，重排后第 3 行收集 U₃、I₃、C₃。蓝色虚线为残差。</figcaption>
 </figure>
+<div class="tracekit" data-trace="2" id="trace-2" hidden><div class="tracebar"><strong>切片追踪</strong><label>位置<select aria-label="输入位置"><option value="0">用户 U</option><option value="1" selected>物品 I</option><option value="2">上下文 C</option></select></label>
+ <label>切片<select aria-label="切片编号"><option value="0">第 1 片</option><option value="1">第 2 片</option><option value="2" selected>第 3 片</option></select></label></div><output aria-live="polite"></output></div>
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:297.8px" viewBox="0 0 155.119 17.318" width="297.8" height="33.3" role="img" aria-label="P(X)_h=[x_1^&#123;(h)}\Vert\cdots\Vert x_T^&#123;(h)}]\in\mathbb R^&#123;TD/H}"><use href="#reqn-4"/></svg></div><span class="enum">(2)</span></div>
 <p>重排算子 P 只改变索引，计算量随 TD 线性增长。H = T 时重排前后形状一致，可分别围绕 Mixup 与 FFN 构造残差。堆叠 L 层后，沿位置维求均值，得到 D 维预测输入。</p>
 <div class="notes">
@@ -144,12 +181,14 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 </div></details>
 </div>
 </section>
-<section class="model" id="arch-03"><h3 id="fig-3"><span class="sec-no">1.3</span>MLP-Mixer 的双阶段变换</h3>
+<section class="model" id="arch-03"><h3 id="fig-3"><span class="sec-no">1.3</span>MLP-Mixer 与 TokenMixer-Large 的双阶段变换</h3>
 <p>TokenMixer-Large 在一个块内依次完成头空间混合与特征空间变换。第一阶段重排通道并执行逐头 SwiGLU，第二阶段通过逆置换恢复原布局，再执行逐位置 SwiGLU。这种设计允许头数 H 与位置数 T 不同。<sup><a href="#ref-tl" aria-label="文献 4">[4]</a></sup><sup><a href="#ref-ml" aria-label="文献 5">[5]</a></sup></p>
 <figure class="system" id="system-03" data-fig="图 3">
 {% include ranking-models/system-03.html %}
-<figcaption><b>图 3</b>头内残差在重排后的布局上相加，外层残差连接原始输入。下方展示间隔残差与浅层辅助监督，辅助损失仅用于训练。</figcaption>
+<figcaption><b>图 3</b>TokenMixer-Large 的整网、单行路由、专家与单层计算。以 B₃ 为例，第 2 行第 3 片移至第 3 头的第 2 段。头内变换后，B′₃ 回到原位置，数值已发生改变。蓝色虚线为残差。图 d 按原文式 (12)、(16) 标注归一化，原文图 1 采用前置 RMSNorm。</figcaption>
 </figure>
+<div class="tracekit" data-trace="3" id="trace-3" hidden><div class="tracebar"><strong>切片追踪</strong><label>位置<select aria-label="输入位置"><option value="0">特征 A</option><option value="1" selected>特征 B</option><option value="2">全局 G</option></select></label>
+ <label>切片<select aria-label="切片编号"><option value="0">第 1 片</option><option value="1">第 2 片</option><option value="2" selected>第 3 片</option><option value="3">第 4 片</option></select></label></div><output aria-live="polite"></output></div>
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:252.5px" viewBox="0 0 131.536 16.08" width="252.5" height="30.9" role="img" aria-label="Y=\mathcal N\!\left(X+F_&#123;\rm tok}\!\left(P^&#123;-1}(H_1)\right)\right)"><use href="#reqn-8"/></svg></div><span class="enum">(3)</span></div>
 <p>若 T = 3、H = 4、D = 12，头空间表示 H₁ 的形状为 4 × 9，逆置换后恢复为 3 × 12。间隔残差缩短跨层传播路径，浅层预测则获得额外监督。文中沿用论文的 Auxiliary Loss / ResLoss 命名。</p>
 <div class="notes">
@@ -188,6 +227,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-04.html %}
 <figcaption><b>图 4</b>Full AttnRes 的推荐适配。用于打分的向量经过 RMSNorm，聚合路径保留原始值。当前分支的输出随后加入下一层可用的来源集合。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:155.2px" viewBox="0 0 80.817 36.384" width="155.2" height="69.9" role="img" aria-label="h_&#123;\ell,t}=\sum_&#123;j=0}^&#123;\ell-1}\alpha_&#123;\ell jt}\,v_&#123;j,t}"><use href="#reqn-13"/></svg></div><span class="enum">(4)</span></div>
 <p>权重 α 由目标层的查询和样本内容共同决定。固定 t 可避免聚合时混入其他语义位置。Full AttnRes 需要保留各层增量，Block AttnRes 则先在块内累加。<span class="qual">AttnRes4Rec 在此指推荐适配，尚未核实独立同名论文。</span></p>
 <div class="notes">
@@ -223,6 +263,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-05.html %}
 <figcaption><b>图 5</b>SiameseNorm 的两条残差流共同生成当前层输入。混合与 SwiGLU 的输出 Oℓ 同时写入两条路径，末层汇合后进入预测头。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:307.2px" viewBox="0 0 159.981 14.651" width="307.2" height="28.1" role="img" aria-label="U_i=x_i\bar B_i,\quad Y=\bar G U,\quad n=TD/B"><use href="#reqn-15"/></svg></div><span class="enum">(5)</span></div>
 <p>分块参数量由 (TD)² 降至 nB² + n²。UniMixing-Lite 用共享基矩阵生成局部变换，并以低秩因子构造全局打分矩阵。混合权重在训练中学习，推理时由不同样本共享。</p>
 <div class="notes">
@@ -261,6 +302,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-06.html %}
 <figcaption><b>图 6</b>两个位置分别选择两个路由专家。相同的专家编号只在本位置内有效。E₀ 为常开分支，α 调整稀疏分支的输出尺度。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:282.3px" viewBox="0 0 147.045 28.344" width="282.3" height="54.4" role="img" aria-label="y_t=E_&#123;t,0}(x_t)+\alpha\sum_&#123;e\in\mathcal I_t}g_&#123;t,e}E_&#123;t,e}(x_t)"><use href="#reqn-19"/></svg></div><span class="enum">(6)</span></div>
 <p>若每个位置有 E 个专家，每次激活 k 个，专家部分的激活比例约为 k/E。固定 k 与专家宽度后，扩大 E 可增加总容量，路由开销、分发成本及负载偏斜仍会影响吞吐。</p>
 <div class="notes">
@@ -282,7 +324,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 <p>E 含常开专家，f 是每个子专家的中间宽度。忽略偏置和路由器，仅按单条样本计算。</p></div>
 <div class="worked"><h4>算例　常开专家和稀疏专家的权重</h4><p>以用户位置为例。设路由专家 E2、E3 入选，门控 logits 为 ln 3 和 0。常开、E2、E3 在一个输出通道的值分别为 0.4、1.2、−0.4，缩放系数 α = 1。</p>
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:529.2px" viewBox="0 0 275.628 13.948" width="529.2" height="26.8" role="img" aria-label="(g_2,g_3)=(0.75,0.25),\quad y=0.4+0.75(1.2)+0.25(-0.4)=1.2"><use href="#reqn-56"/></svg></div></div>
-<p>只在入选的路由专家之间归一化。固定路由结果再修改未专家路由的权重，该样本输出应不变。</p></div>
+<p>只在入选的路由专家之间归一化。固定路由结果再修改未入选专家的权重，该样本输出应不变。</p></div>
 <h4>激活规模与实际延迟</h4>
 <p>固定 k 与 f，把 E 从 8 增至 32，专家权重总量变为 4 倍，单样本激活的专家权重数量不变。路由分数、显存占用、分发与收集、负载不均仍会影响吞吐。论文的稀疏训练与稀疏推理也区别于 RankMixer 的密集训练、稀疏推理策略。</p>
 <p class="evidence">TokenMixer-Large 表 6 在总参数与激活参数对齐时，将逐位置专家换成普通稀疏 MoE，报告 ΔAUC 为 −0.10%。建议同时查看每个位置的专家利用率与尾延迟。</p>
@@ -299,6 +341,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-07.html %}
 <figcaption><b>图 7</b>因果 Transformer 用于历史编码。左侧逐层更新所有历史位置，右侧特征在预测前进入融合层。末位置取最后一个有效事件。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:364.7px" viewBox="0 0 189.956 28.648" width="364.7" height="55.0" role="img" aria-label="A=\operatorname&#123;softmax}_&#123;\rm row}\!\left(\frac&#123;QK^\top}&#123;\sqrt d}+\mathcal M\right),\quad O=AV"><use href="#reqn-22"/></svg><span class="on-phone" aria-hidden="true"><svg viewBox="0 0 141 28.648" style="--part:242.5px"><use href="#reqn-22"/></svg><svg viewBox="149 0 40.95599999999999 28.648" style="--part:70.4px"><use href="#reqn-22"/></svg></span></div><span class="enum">(7)</span></div>
 <p>掩码 M 在可见位置为 0，在不可见位置为负无穷。长度为 N 时，每头每层有 N(N + 1)/2 个因果配对。若仅针对请求时刻评分，且所有行为均发生于请求之前，也可使用双向历史编码。</p>
 <div class="notes">
@@ -334,6 +377,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-08.html %}
 <figcaption><b>图 8</b>窗口宽度为 4 时，位置 10 在第一层直接读取位置 7 至 10，第二层间接覆盖位置 4 至 10。下方色带表示两层后的感受野。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:440.2px" viewBox="0 0 229.264 34.951" width="440.2" height="67.1" role="img" aria-label="C=\sum_&#123;i=1}^N\min(i,W)=NW-\frac&#123;W(W-1)}2\quad(W\le N)"><use href="#reqn-26"/></svg><span class="on-phone" aria-hidden="true"><svg viewBox="0 0 177 34.951" style="--part:304.4px"><use href="#reqn-26"/></svg><svg viewBox="184 0 45.26400000000001 34.951" style="--part:77.9px"><use href="#reqn-26"/></svg></span></div><span class="enum">(8)</span></div>
 <p>固定 W 时，有效配对数随 N 线性增长。要获得相应的计算节省，执行时须跳过窗口外的点积。L 层最多覆盖 1 + L(W − 1) 个连续事件，窗口之外的长期偏好需要额外路径。</p>
 <div class="notes">
@@ -369,6 +413,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-09.html %}
 <figcaption><b>图 9</b>设块宽 B = 4，额外选择两个历史块。第 18 个查询读取位置 1 至 4、9 至 12 及 17、18，最终在 10 个键上统一归一化。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:373.6px" viewBox="0 0 194.559 40.132" width="373.6" height="77.1" role="img" aria-label="\mathcal J_i=\left(\bigcup_&#123;b\in\operatorname&#123;TopK}_&#123;b&lt;c}(s_&#123;ib},k)}I_b\right)\cup\&#123;j\in I_c:j\le i\}"><use href="#reqn-28"/></svg></div><span class="enum">(9)</span></div>
 <p>集合 Iᵦ 表示块 b 的位置，c 为当前块。当前块的完整均值可能包含未来信息，因此不参与历史路由。块级筛选本身仍有开销，固定 B 时，全序列的路由打分项约为 N²/B。</p>
 <div class="notes">
@@ -404,6 +449,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-10.html %}
 <figcaption><b>图 10</b>分子状态累积键值外积，分母状态累积键特征。两条路径在当前位置合并，图中的 ε 用于数值稳定。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:161.6px" viewBox="0 0 84.16 28.508" width="161.6" height="54.7" role="img" aria-label="o_i^\top=\frac&#123;\phi(q_i)^\top S_i}&#123;\phi(q_i)^\top z_i+\varepsilon}"><use href="#reqn-32"/></svg></div><span class="enum">(10)</span></div>
 <p>设映射 φ 的宽度为 r，值向量宽度为 dᵥ，每头推理状态包含 rdᵥ + r 个元素。固定两者时，计算量为 O(Nrdᵥ)。选用 ELU(x) + 1 等核映射会改变相似度函数，通常无法精确复现 softmax 注意力。</p>
 <div class="notes">
@@ -439,6 +485,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-11.html %}
 <figcaption><b>图 11</b>一轮交叉读取之后接若干潜空间自注意力层。虚线表示更新后的潜变量可以再次读取原序列。图中以槽位池化生成排序特征。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:214.7px" viewBox="0 0 111.811 16.08" width="214.7" height="30.9" role="img" aria-label="O\!\left(D\left(RMN+L_&#123;\rm lat}M^2\right)\right)"><use href="#reqn-35"/></svg></div><span class="enum">(11)</span></div>
 <p>R 表示交叉读取轮数，L<sub>lat</sub> 是所有轮次的潜空间自注意力层数之和。M 远小于 N 时，大部分深层交互可在短序列上完成。原版允许保持槽位数不变，逐层递减属于可选设计。</p>
 <div class="notes">
@@ -474,6 +521,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-12.html %}
 <figcaption><b>图 12</b>三层 STCA。候选向量与前两层的摘要共同生成第三层查询。最终拼接历层输出，经投影后与非序列特征共同输入 RankMixer。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:325.7px" viewBox="0 0 169.652 16.348" width="325.7" height="31.4" role="img" aria-label="q_&#123;i+1}=\operatorname&#123;LN}\!\left(F_&#123;i+1}\!\left([o_1\Vert\cdots\Vert o_i\Vert x]W_C^&#123;i+1}\right)\right)"><use href="#reqn-37"/></svg></div><span class="enum">(12)</span></div>
 <p>投影 W<sub>C</sub> 把累计的 (i + 1)D 维特征映射回 D 维。单候选每层每头生成 N 个匹配分数，历史事件之间无需两两打分。跨候选可共享历史编码，每个候选仍需独立计算注意力权重。</p>
 <div class="notes">
@@ -519,6 +567,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-13.html %}
 <figcaption><b>图 13</b>七个历史位置与三个非序列位置组成输入。绿色表示历史内部交互，蓝色表示特征读取历史，橙色表示特征内部交互。各层分别输出 7、5、3 行。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:355.2px" viewBox="0 0 184.979 13.948" width="355.2" height="26.8" role="img" aria-label="\mathcal Q_\ell=\&#123;n_\ell-n_&#123;\ell+1}+1,\ldots,n_\ell\},\quad n_&#123;\ell+1}\ge T"><use href="#reqn-40"/></svg><span class="on-phone" aria-hidden="true"><svg viewBox="0 0 133 13.948" style="--part:228.8px"><use href="#reqn-40"/></svg><svg viewBox="140 0 44.97900000000001 13.948" style="--part:77.4px"><use href="#reqn-40"/></svg></span></div><span class="enum">(13)</span></div>
 <p>金字塔结构保留末尾 n<sub>ℓ+1</sub> 行查询，本层键值仍来自全部 n<sub>ℓ</sub> 行。首层 7 × 10 的矩形掩码应按原始行号右下对齐，有效配对为 4 + 5 + ⋯ + 10 = 49。最终只保留非序列位置用于预测。</p>
 <div class="notes">
@@ -554,6 +603,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-14.html %}
 <figcaption><b>图 14</b>点击与收藏分别提供键值。两路解码结果在同一组短 token 上交换信息，增强后的表示按原分组进入下一层，末层由 MLP 完成预测。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:446.5px" viewBox="0 0 232.572 16.549" width="446.5" height="31.8" role="img" aria-label="U_\ell=[\widetilde Q_&#123;\ell,1};\cdots;\widetilde Q_&#123;\ell,m};F],\qquad B_\ell=U_\ell+F_&#123;\rm tok}(P(U_\ell))"><use href="#reqn-44"/></svg><span class="on-phone" aria-hidden="true"><svg viewBox="0 0 111 16.549" style="--part:190.9px"><use href="#reqn-44"/></svg><svg viewBox="129 0 103.572 16.549" style="--part:178.1px"><use href="#reqn-44"/></svg></span></div><span class="enum">(14)</span></div>
 <p>Uℓ 由各路读取结果和非序列特征拼接而成。P 对子通道进行重排，逐位置 FFN 完成非线性混合。收藏序列由此可以影响下一层的点击查询，两个历史序列之间无需直接计算完整的交叉注意力矩阵。</p>
 <div class="notes">
@@ -589,6 +639,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-15.html %}
 <figcaption><b>图 15</b>左侧在查询头之间交换信息，右侧逐事件生成键值。查询残差绕过交叉注意力，输出融合后继续保留 J × d 的头布局。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:495.2px" viewBox="0 0 257.912 21.918" width="495.2" height="42.1" role="img" aria-label="z_i=q_i+\operatorname&#123;softmax}\!\left(q_iK_i^\top/\sqrt d\right)V_i,\qquad o_i=z_i+F_i^O(\mathcal N(z_i))"><use href="#reqn-47"/></svg><span class="on-phone" aria-hidden="true"><svg viewBox="0 0 147 21.918" style="--part:252.8px"><use href="#reqn-47"/></svg><svg viewBox="164 0 93.91199999999998 21.918" style="--part:161.5px"><use href="#reqn-47"/></svg></span></div><span class="enum">(15)</span></div>
 <p>每个头只有一行查询，因此长度为 N 的历史每层产生 JN 个匹配分数。HyFormer 在解码后将语义查询与非序列特征拼接，MixFormer 则在读取前直接混合非序列特征头。</p>
 <div class="notes">
@@ -624,6 +675,7 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/system-16.html %}
 <figcaption><b>图 16</b>左侧框内数字为查询数 × 键数。1,851 → 512 → 256 → 128 是演算配置。右侧各层只更新候选表示，缓存沿单向路径提供键值。</figcaption>
 </figure>
+
 <div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:564.6px" viewBox="0 0 294.044 16.189" width="564.6" height="31.1" role="img" aria-label="\widehat Z_r=Z_r+\operatorname&#123;CA}_&#123;\rm cache}(\mathcal N(Z_r),K_u,\widetilde V_u),\quad Z_&#123;r+1}=\widehat Z_r+\operatorname&#123;MPTF}(\mathcal N(\widehat Z_r))"><use href="#reqn-50"/></svg><span class="on-phone" aria-hidden="true"><svg viewBox="0 0 158 16.189" style="--part:271.8px"><use href="#reqn-50"/></svg><svg viewBox="166 0 128.04399999999998 16.189" style="--part:220.2px"><use href="#reqn-50"/></svg></span></div><span class="enum">(16)</span></div>
 <p>首轮 Gather 按各类行为的预算选择近期真实位置，以后的 Truncate 按打包顺序保留前缀。候选侧每次读取后执行 MPTF，即通道重排和逐位置 FFN。末层归一化与均值池化后连接任务塔。</p>
 <div class="notes">
@@ -692,4 +744,4 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 </ol></section>
 <dialog id="rk-view" aria-label="查看插图"><div class="vtools"><span></span><button type="button" data-zoom>放大</button><button type="button" data-save>下载 SVG</button><button type="button" data-close>关闭</button></div><div class="zoomstage"></div><p class="va"></p></dialog>
 </div>
-<script src="/assets/notes/ranking-models/reader.js?v=20261216-5" defer></script>
+<script src="/assets/notes/ranking-models/reader.js?v=20261216-8" defer></script>

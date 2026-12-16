@@ -119,7 +119,7 @@ function openFigure(svg,tag,label,isMath=false){
  clone.style.setProperty('--ratio',box.width/box.height);
  const compact=window.matchMedia('(max-width:620px)').matches;
  clone.style.setProperty('--zoomed',(compact?Math.max(box.width,Math.min(580,box.width*1.35)):Math.max(700,box.width*1.8))+'px');
- if(!math&&compact&&box.width>300){clone.classList.add('plus');zoom.textContent='全图'}
+ if(!math&&tag==='图 C'&&box.width>1000)clone.style.setProperty('--zoomed',box.width+'px');
  if(math){clone.style.setProperty('--w',Math.max(420,box.width*3.4)+'px')}
  stage.replaceChildren(clone); viewer.showModal();stage.scrollTo(0,0);
 }
@@ -255,4 +255,170 @@ if(narrowChart.addEventListener)narrowChart.addEventListener('change',refreshReq
 $('#reqn').onchange=refreshRequest; $('#reqc').oninput=refreshRequest;
 all('[data-set]').forEach(x=>x.onclick=()=>{$('#reqc').value=x.dataset.set;refreshRequest()});
 refreshRequest();
+
+// Preserve the same tensor address through a transpose and, where present, its inverse.
+all('.tracekit').forEach(kit=>{
+ const [row,col]=all('select',kit),i=Number(kit.dataset.trace),h=i===2?3:4,w=12/h;
+ const graph=$('#system-0'+i+' .r-panel'), slots=all('[data-cell]',graph);
+ // A readable, indexed pair remains available when a full plate is scaled to a phone.
+ const pair=elemTrace('div','trace-pair'), actions=elemTrace('div','trace-modes');
+ function elemTrace(tag,cls,txt){
+  const n=document.createElement(tag);n.className=cls;if(txt)n.textContent=txt;return n;
+ }
+ const open=elemTrace('button','trace-open','放大整图 ↗');open.type='button';
+ open.onclick=()=>openFigure(graph,'图 '+i,$('title',graph).textContent);
+ actions.appendChild(open);let inverse=false;
+ const modes=(i===3?['Mix 转置','Revert 逆置换']:['Mix 转置']).map((n,k)=>{
+  const b=elemTrace('button','trace-mode',n);b.type='button';
+  b.onclick=()=>{inverse=Boolean(k);redraw()};actions.insertBefore(b,open);return b;
+ });
+ const figures=elemTrace('div','trace-figs');
+ pair.append(actions,figures);kit.insertBefore(pair,$('output',kit));
+ let tiles=[];
+ function renderPair(){
+  tiles=[];figures.replaceChildren();
+  const seq=i===2?'UIC':'ABG',digits='₁₂₃₄';
+  for(let p=0;p<2;p++){
+   const flip=inverse?p===0:p===1,rows=flip?h:3,cols=flip?3:h;
+   const panel=elemTrace('div','trace-matrix');
+   panel.style.setProperty('--c',cols);
+   const title=flip?(inverse?'头内输出':'按头排列')+'  '+h+' × '+3*w:(inverse?'位置还原':'按特征排列')+'  3 × 12';
+   panel.appendChild(elemTrace('span','trace-title',title));
+   for(let u=0;u<rows;u++)for(let v=0;v<cols;v++){
+    const t=flip?v:u,j=flip?u:v;
+    const cell=elemTrace('button','trace-tile row-'+t,seq[t]+(inverse?'′':'')+digits[j]);cell.type='button';
+    cell.setAttribute('aria-label',title+'，第 '+(u+1)+' 行第 '+(v+1)+' 列');
+    cell.onclick=()=>{row.value=t;col.value=j;redraw()};
+    tiles.push([cell,t,j]);panel.appendChild(cell);
+   }
+   figures.appendChild(panel);
+   if(!p)figures.appendChild(elemTrace('span','trace-arrow','→'));
+  }
+ }
+ function redraw(){
+  if(!tiles.length||modes[0].getAttribute('aria-pressed')!==String(!inverse))renderPair();
+  modes.forEach((b,k)=>b.setAttribute('aria-pressed',String(Boolean(k)===inverse)));
+  const t=Number(row.value), j=Number(col.value), from=j*w+1,to=t*w+1;
+  tiles.forEach(([tile,u,v])=>{
+   tile.setAttribute('aria-pressed',String(u===t&&v===j));tile.classList.toggle('is-track',inverse?u===t:v===j);
+  });
+  for(const slot of slots)$('[data-focus-cell]',slot).setAttribute('opacity',slot.dataset.cell===t+'-'+j?1:0);
+  const segment='第 '+(t+1)+' 行的通道 '+from+'–'+(from+w-1),head='第 '+(j+1)+' 头的通道 '+to+'–'+(to+w-1);
+  $('output',kit).textContent=inverse?head+' → '+segment+'。逆置换还原排列，保留头内变换后的新值。':segment+' → '+head+'。第 '+(j+1)+' 头收集三行的第 '+(j+1)+' 片，每片 '+w+' 维。';
+ }
+ slots.forEach(slot=>{
+  slot.style.cursor='pointer';
+  slot.addEventListener('click',ev=>{
+   ev.stopPropagation();
+   [row.value,col.value]=slot.dataset.cell.split('-');redraw();
+  });
+ });
+ row.onchange=col.onchange=redraw;kit.hidden=false;redraw();
+});
+function installComparison(){
+ const table=$('#all-models'), grid=$('.cmp-grid'), rail=$('.cmp-scroll'), bar=$('.cmp-tools');
+ if(!grid||!table||!bar)return;
+ const presets={end:[12,13,16,14],dense:[2,3,5,6],seq:[7,12,11,9],joint:[14,15,13,16]};
+ const groups=['特征交叉与稠密主干','长序列建模','联合建模'];
+ const rows=all('tbody tr',table), headers=all('thead th',table).map(n=>n.textContent);
+ const names=rows.map(r=>r.cells[0].textContent);
+ const buttons=all('[data-setcmp]',bar),count=$('select',bar),actions=$('.cmp-actions',bar),detail=$('.cmp-type',bar);
+ let chosen=[...presets.end],topic='end',last='end',showFull=false;
+ count.value=matchMedia('(max-width:620px)').matches?'2':'3';
+ function elem(tag,cls,txt){
+  const node=document.createElement(tag);node.className=cls;
+  if(txt!==undefined)node.textContent=txt;
+  return node;
+ }
+ function asSVG(tag,properties,txt){
+  const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [key,val] of Object.entries(properties))n.setAttribute(key,val);
+  if(txt)n.textContent=txt;
+  return n;
+ }
+ const ids=()=>chosen.slice(0,Number(count.value));
+ const originalGraph=id=>$('#system-'+String(id).padStart(2,'0')+' .r-panel');
+ function drawGraphic(id,full=false){
+  const g=full?originalGraph(id).cloneNode(true):$('#mini-'+id).content.querySelector('svg').cloneNode(true);
+  g.removeAttribute('tabindex');g.removeAttribute('role');g.setAttribute('aria-hidden','true');
+  all('[data-cell]',g).forEach(t=>t.removeAttribute('style'));
+  if(full){
+   all('marker',g).forEach(m=>{m.id='col-'+m.id});
+   all('[marker-end]',g).forEach(n=>n.setAttribute('marker-end',n.getAttribute('marker-end').replace('url(#','url(#col-')));
+  }
+  return g;
+ }
+ function combined(){
+  const selected=ids(),unit=showFull?650:222, gap=showFull?30:12, top=showFull?59:35;
+  const name=selected.map(id=>names[id-1]).join('  ·  '), width=selected.length*unit;
+  const svg=asSVG('svg',{class:'r-panel',fill:'none',stroke:'none'});
+  svg.appendChild(asSVG('title',{},name));
+  let max=0;
+  selected.forEach((id,j)=>{
+   const item=drawGraphic(id,showFull), b=item.viewBox.baseVal,scale=(unit-2*gap)/b.width;
+   const group=asSVG('g',{transform:'translate('+(unit*j+gap)+' '+top+') scale('+scale+')'});
+   max=Math.max(max,scale*b.height);
+   for(const node of Array.from(item.children))if(node.localName!=='title')group.appendChild(node);
+   svg.append(group,asSVG('text',{x:(j+.5)*unit,y:top*.64,'text-anchor':'middle','font-weight':700,'font-size':showFull?25:18,'font-family':'Georgia, Songti SC, serif',fill:'#19766d'},names[id-1]));
+  });
+  const height=top+max+12;
+  for(let j=1;j<selected.length;j++)svg.appendChild(asSVG('path',{stroke:'#c4cdc5',d:'M'+j*unit+' 0V'+height}));
+  svg.setAttribute('viewBox','0 0 '+width+' '+height);
+  openFigure(svg,'图 C',name);
+ }
+ function refresh(focusIndex){
+  const matrix=topic==='all';
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.setcmp===topic)));
+  actions.hidden=rail.hidden=matrix;table.hidden=!matrix;
+  if(matrix){table.scrollLeft=0;return}
+  last=topic;
+  detail.setAttribute('aria-pressed',String(showFull));
+  detail.textContent=showFull?'切回对齐简图':'完整计算图';
+  const selected=ids(), n=selected.length;grid.replaceChildren();grid.style.setProperty('--n',n);
+  grid.classList.toggle('full-view',showFull);
+  const pickers=[];
+  selected.forEach((id,j)=>{
+   const sel=elem('select','cmp-picker');sel.setAttribute('aria-label','第 '+(j+1)+' 列模型');
+   groups.forEach((title,k)=>{
+    const group=elem('optgroup','');group.label=title;
+    for(let a=[1,7,13][k];a<=[6,12,16][k];a++)group.append(new Option(names[a-1],String(a)));
+    sel.append(group);
+   });
+   sel.value=String(id);
+   sel.addEventListener('change',()=>{
+    const next=Number(sel.value),prev=chosen.indexOf(next);
+    if(prev>=0)chosen[prev]=chosen[j];
+    chosen[j]=next;topic='custom';refresh(j);
+   });
+   pickers.push(sel);grid.append(sel);
+  });
+  selected.forEach(id=>{
+   const el=elem('button','cmp-figure');el.type='button';el.setAttribute('aria-label','查看 '+names[id-1]+' 完整计算图');
+   el.append(drawGraphic(id,showFull));
+   el.onclick=()=>{const g=originalGraph(id);openFigure(g,'图 '+id,$('title',g).textContent)};
+   grid.append(el);
+  });
+  selected.forEach(id=>{
+   const a=elem('a','cmp-link','§ '+rows[id-1].dataset.sec+'　查看详解 ↓');
+   a.href='#arch-'+String(id).padStart(2,'0');grid.append(a);
+  });
+  headers.slice(1).forEach((t,k)=>{
+   grid.append(elem('strong','cmp-prop',t));
+   selected.forEach(id=>grid.append(elem('div','cmp-data',rows[id-1].cells[k+1].textContent)));
+  });
+  if(focusIndex!==undefined)pickers[focusIndex].focus({preventScroll:true});
+  else rail.scrollLeft=0;
+ }
+ buttons.forEach(b=>b.onclick=()=>{
+  const t=b.dataset.setcmp;
+  if(t==='all'){topic=topic==='all'?last:'all'}
+  else{topic=t;chosen=[...presets[t]]}
+  refresh();
+ });
+ count.onchange=()=>refresh();detail.onclick=()=>{showFull=!showFull;refresh()};
+ $('.cmp-view',bar).onclick=combined;
+ refresh();bar.hidden=false;
+}
+installComparison();
+
 })();
