@@ -1,0 +1,495 @@
+---
+layout: note
+title: "图解推荐排序模型"
+date: 2026-12-16
+topic: 论文精读
+permalink: /notes/ranking-models/
+description: "同一段听歌历史，模型要读几遍？从特征交叉到长序列建模，用 16 种结构拆解两个问题——哪些特征应该交互，哪些计算可以在候选之间复用。"
+keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, 长序列, LRM, Dense Scaling, Sequence Scaling, MMCN, RankMixer, TokenMixer, MLP-Mixer, TokenMixer-Large, RecLoss, AttnRes4Rec, Attention Residuals, UniMixer, UniMixing-Lite, Sparse-Pertoken MoE, Transformer, Sparse Attention, MoBA, Linear Attention, Perceiver, STCA, Target Attention, OneTrans, HyFormer, MixFormer, HELIX]
+---
+<link rel="stylesheet" href="/assets/notes/ranking-models/style.css">
+<div id="rk" lang="zh-CN">
+{% include ranking-models/outlines-1.html %}
+{% include ranking-models/outlines-2.html %}
+{% include ranking-models/outlines-3.html %}
+{% include ranking-models/math-1.html %}
+{% include ranking-models/math-2.html %}
+{% include ranking-models/math-3.html %}
+<figure id="fig-1">
+{% include ranking-models/plate-01.html %}
+<figcaption><b>图 1</b>同一段 12 次播放记录。每列是一个历史键，每行是一次查询。彩色格子代表可见的查询与键，四图依次有 <strong>78、42、48、12</strong> 对。只计单头的一次读取。</figcaption>
+</figure>
+<p>假设你刚听完一首爵士乐，系统要判断你会不会收藏下一首。模型可以先问「这段时间的听歌顺序说明了什么」，也可以直接问「历史里哪几首歌与眼前这首最相关」。两种问法决定了注意力矩阵有多少行。</p>
+<p>看图 1。全因果注意力让第 1 次播放看 1 个位置，第 12 次看 12 个，合计 78 对。滑窗把每行限制为最近 4 个，剩 42 对。Perceiver 用 4 个可学习查询各读 12 次，得到 4 个兴趣向量。STCA 只发出 1 条候选查询，得到 1 个与候选相关的向量。<strong>行数变少，后续能拿到的信息也随之改变。</strong></p>
+<nav class="toc" aria-label="文章目录"><a href="#dense">01　特征交叉</a><a href="#sequence">02　历史读取</a><a href="#joint">03　联合建模</a><a href="#request">04　请求算量</a><a href="#refs">参考文献</a></nav>
+<p class="guidance">点击插图可放大或下载 SVG，点击公式可复制 LaTeX。展开模型名可读推导与算例。</p>
+<h2 id="dense"><i>01</i>特征应该在哪里相遇？</h2>
+<p class="subtitle">Dense Scaling　·　把交互放在分支、通道或深度上</p>
+<p>用户喜欢爵士乐，歌曲带有萨克斯标签，此刻又是深夜。「偏好和曲风是否匹配」与「这首歌是否适合夜间」需要不同证据。先把用户、歌曲和场景分别编码为等宽向量，接下来就有两种组织交叉的办法。</p>
+<figure id="fig-2">
+{% include ranking-models/plate-02.html %}
+<figcaption><b>图 2</b>同样三组输入。左图把三种配对交给独立分支，右图把同编号切片送到同一行。深绿线追踪用户向量的第 2 片。下半图分别展开分支投影和两次残差相加。</figcaption>
+</figure>
+<p><strong>多路交叉。</strong>给用户与歌曲、歌曲与场景、用户与场景各配一套参数，拼接三路输出交给预测层。这样的拆分便于逐路消融，但穷举配对会使分支数随组数平方增长。图 2a 是按 MMCN 思路绘制的工程示例，尚未核实「MMCN 2024」同名原文。<sup><a href="#ref-mc" aria-label="文献 1">[1]</a></sup><sup><a href="#ref-dh" aria-label="文献 2">[2]</a></sup></p>
+<p><strong>TokenMixer。</strong>RankMixer 把输入排成 T 行、每行 D 维，每行切成 H 片。重排算子 P 把所有行的第 h 片拼到一起，再由这一行专属的前馈网络（FFN）处理。<sup><a href="#ref-rk" aria-label="文献 3">[3]</a></sup></p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:297.8px" viewBox="0 0 155.119 17.318" width="297.8" height="33.3" role="img" aria-label="P(X)_h=[x_1^&#123;(h)}\Vert\cdots\Vert x_T^&#123;(h)}]\in\mathbb R^&#123;TD/H}"><use href="#reqn-4"/></svg></div><span class="enum">(1)</span></div>
+<p>设 T = H = 3，每行 12 维。第二个 FFN 同时看到用户、歌曲、场景各 4 维。<strong>重排只搬数据，交叉发生在 FFN 里。</strong> 这条路径不需要逐样本计算 token 之间的注意力分数。</p>
+<div class="notes">
+<details id="s01"><summary><strong>MMCN</strong><span>同一个用户向量如何进入两条分支</span></summary><div class="detail">
+<p class="hint">多组交叉 · 工程示意</p>
+<ol class="steps"><li><b>分组与投影</b>　将用户长期偏好 U、歌曲属性 I、时段与设备 C 分组。组内 embedding 拼接后投影，输入宽度可以不同。</li><li><b>分路交叉</b>　每条分支使用独立投影。U×I 描述用户是否喜欢这首歌，I×C 描述歌曲是否适合当下场景。同一特征组可进入多条路。</li><li><b>合并信号</b>　拼接各路输出，再交给融合 MLP 和任务头。需要保留单字段主效应时，可将原始表示旁路接回融合层。</li></ol>
+<div class="deriv"><b>组内编码</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:260.7px" viewBox="0 0 135.797 33.873" width="260.7" height="65.0" role="img" aria-label="x_g=f_g\!\left(\mathop&#123;\Vert}_&#123;j\in G_g}e_j\right),\quad x_g\in\mathbb R^&#123;D}"><use href="#reqn-1"/></svg></div></div>
+<p>g 为特征组，∥ 表示拼接。</p></div>
+<div class="deriv"><b>第 r 路</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:235.9px" viewBox="0 0 122.867 13.948" width="235.9" height="26.8" role="img" aria-label="h_r=\phi_r\!\left((x_&#123;a_r}U_r)\odot(x_&#123;b_r}V_r)\right)"><use href="#reqn-2"/></svg></div></div>
+<p>两个投影都输出相同宽度，φᵣ 可取两层 MLP。</p></div>
+<div class="deriv"><b>融合与预测</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:218.1px" viewBox="0 0 113.615 13.948" width="218.1" height="26.8" role="img" aria-label="\hat p=\sigma\!\left(f_&#123;\rm out}([h_1\Vert\cdots\Vert h_R])\right)"><use href="#reqn-3"/></svg></div></div>
+<p>示例只预测一个二分类目标，如下一次曝光后的收藏。</p></div>
+<div class="worked"><h4>算例　同一个用户向量如何进入两条分支</h4><p>投影后的用户、歌曲、场景向量分别取 (2, 1)、(3, 4)、(1, 5)。各路先用恒等映射，末层按三个分支的顺序拼接。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:375.6px" viewBox="0 0 195.631 13.948" width="375.6" height="26.8" role="img" aria-label="h_&#123;UI}=(6,4),\quad h_&#123;IC}=(3,20),\quad h_&#123;UC}=(2,5)"><use href="#reqn-51"/></svg></div></div>
+<p>若只改场景，用户与歌曲的交叉结果 (6, 4)应保持不变。把分支投影分开后，仍可用这个测试检查特征是否串路。</p></div>
+<h4>分支参数隔离能解决什么？</h4>
+<p>若用户和场景参与同一条交叉，二者先各自投影到该分支的对齐空间。不同分支可学到不同的维度含义。它们依然共享底层 embedding 和最终损失，梯度仍会相互影响。若有 G 组，穷举无向二元分支需要 G(G−1)/2 路，工程上可先验证少量强假设。</p>
+<p class="evidence">未核实“MMCN 2024”对应的公开原论文。这里给出一个可计算的三路示例。公开工程案例描述了另一种四头交叉，DHEN 提供并行交互的论文对照。二者均不能证明本图是某篇 MMCN 论文的原结构。</p>
+<div class="src"><a href="https://fdechina.ai/cases/insights/ecom-taobao-shangou-scaling" target="_blank" rel="noopener">[1] 工程案例 · Task Tower ↗</a> · <a href="https://arxiv.org/abs/2203.11014" target="_blank" rel="noopener">[2] 并行交互对照 ↗</a></div>
+</div></details>
+<details id="s02"><summary><strong>TokenMixer</strong><span>追踪一个通道的去向</span></summary><div class="detail">
+<p class="hint">RankMixer · 2025</p>
+<ol class="steps"><li><b>语义成组</b>　用户、歌曲、场景分别投影到 D 维，堆成 X。每行沿通道均分为 H 片，要求 H 整除 D。</li><li><b>交换两个轴</b>　将 T × H × (D/H) 的前两轴交换，再合并后两轴。新行 h 收集所有 token 的第 h 片。此处 Mixup 指重排，与样本插值无关。</li><li><b>按位置变换</b>　RankMixer 取 H = T，允许与原输入相加。先做混合残差，再做按位置独立的 FFN 残差。不同位置使用各自的可训练权重，置换规则保持不变。</li></ol>
+<div class="deriv"><b>切分与重组</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:297.8px" viewBox="0 0 155.119 17.318" width="297.8" height="33.3" role="img" aria-label="P(X)_h=[x_1^&#123;(h)}\Vert\cdots\Vert x_T^&#123;(h)}]\in\mathbb R^&#123;TD/H}"><use href="#reqn-4"/></svg></div></div>
+<p>P(X) 的形状为 H × (TD/H)，元素总数不变。</p></div>
+<div class="deriv"><b>逐位置 FFN</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:241.6px" viewBox="0 0 125.841 14.307" width="241.6" height="27.5" role="img" aria-label="F_t(s_t)=\operatorname&#123;GELU}(s_tW_&#123;t,1})W_&#123;t,2}"><use href="#reqn-5"/></svg></div></div>
+<p>省略偏置。两个权重的形状分别为 D × d_ff 和 d_ff × D。</p></div>
+<div class="deriv"><b>原版块</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:363.6px" viewBox="0 0 189.376 13.948" width="363.6" height="26.8" role="img" aria-label="S=\operatorname&#123;LN}(X+P(X)),\quad Y=\operatorname&#123;LN}(S+F(S))"><use href="#reqn-6"/></svg></div></div>
+<p>这里用 RankMixer 式 (1) 的 Post-LN，F 按行使用不同的参数。</p></div>
+<div class="worked"><h4>算例　追踪一个通道的去向</h4><p>从 0 开始编号。令 T = H = 3、D = 12。原位置 1 的通道 9 位于编号为 2 的切片，片内偏移为 1，每片宽 4。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:371.0px" viewBox="0 0 193.247 14.307" width="371.0" height="27.5" role="img" aria-label="P(X)_&#123;h,\,4t+c}=X_&#123;t,\,4h+c},\qquad P(X)_&#123;2,5}=X_&#123;1,9}"><use href="#reqn-52"/></svg></div></div>
+<p>把 0 到 35 填入 3 × 12 的矩阵。转置后，第二次按相同规则重排应逐元素回到输入。若不一致，检查交换的轴与展平顺序。</p></div>
+<h4>固定置换为什么也能产生交叉？</h4>
+<p>重排本身是双射，既不丢元素，也不计算相似度。交换后同一行包含多个不同来源的子向量，FFN 第一层的稠密乘法就能组合它们。若直接连续做两次同形置换且中间没有其他运算，P² = I，输入会原样返回。重排的元素搬运量为 O(TD)，两层 FFN 约有 2TDd_ff 个权重。</p>
+<p class="evidence">RankMixer-100M 表 2 中，去掉多头重排的 ΔAUC 为 −0.50%，逐位置 FFN 换为共享 FFN 为 −0.31%。这是该模型内的两项独立消融。</p>
+<div class="src"><a href="https://arxiv.org/abs/2507.15551" target="_blank" rel="noopener">[3] §3.2–3.3 · 式 1、5、6 ↗</a></div>
+</div></details>
+</div>
+<h3>堆深之后，残差接在哪里？</h3>
+<p>如果想把头数改成 4，重排后的形状就成了 4 × 9，无法直接与 3 × 12 的原输入相加。TokenMixer-Large 在头空间变换后，用逆置换恢复原来的行和列，再按特征组做一次变换。<sup><a href="#ref-tl" aria-label="文献 4">[4]</a></sup></p>
+<figure id="fig-3">
+{% include ranking-models/plate-03.html %}
+<figcaption><b>图 3</b>双阶段 Mixer。左图每小格代表 3 个通道。右图画出间隔 2 层的一条长残差，以及训练时通向联合监督的浅层预测。</figcaption>
+</figure>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:252.5px" viewBox="0 0 131.536 16.08" width="252.5" height="30.9" role="img" aria-label="Y=\mathcal N\!\left(X+F_&#123;\rm tok}\!\left(P^&#123;-1}(H_1)\right)\right)"><use href="#reqn-8"/></svg></div><span class="enum">(2)</span></div>
+<p>这里 H₁ 已经过头内 FFN，P⁻¹ 只恢复布局，混入的其他特征仍然保留。跨块残差可间隔 2 或 3 层连接，浅层预测还可直接获得监督。文中采用推荐模型的 Mixing &amp; Reverting，和视觉 MLP-Mixer 的两个轴向 MLP 有所区别。<sup><a href="#ref-ml" aria-label="文献 5">[5]</a></sup></p>
+<div class="notes">
+<details id="s03"><summary><strong>TokenMixer-Large</strong><span>头数和位置数不同，残差加在哪里</span></summary><div class="detail">
+<p class="hint">TokenMixer-Large · 2026</p>
+<ol class="steps"><li><b>切到头空间</b>　输入还可增加一个汇总全部字段的 Global Token。先重排，再在每个头内做独立的 SwiGLU 和残差，只要 D 能被 H 整除，头数 H 就可以不同于 T。</li><li><b>回到组空间</b>　逆重排恢复位置与维度，第二组 SwiGLU 以原始 token 为单位工作。中间已有非线性变换，恢复的是布局，特征值已经改变。</li><li><b>改善深层训练</b>　论文通常间隔 2 或 3 层接长残差，建议末层不再额外跨接。浅层与深层 logits 联合监督，让较浅层获得更短的梯度通路。</li></ol>
+<div class="deriv"><b>头空间</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:347.6px" viewBox="0 0 181.045 13.948" width="347.6" height="26.8" role="img" aria-label="H_0=P(X),\quad H_1=\mathcal N\!\left(H_0+F_&#123;\rm head}(H_0)\right)"><use href="#reqn-7"/></svg></div></div>
+<p>H₀、H₁ 均为 H × (TD/H)。𝒩 表示归一化。这里按论文式 (12) 展示形状关系。</p></div>
+<div class="deriv"><b>返回原布局</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:252.5px" viewBox="0 0 131.536 16.08" width="252.5" height="30.9" role="img" aria-label="Y=\mathcal N\!\left(X+F_&#123;\rm tok}\!\left(P^&#123;-1}(H_1)\right)\right)"><use href="#reqn-8"/></svg></div></div>
+<p>逆置换先还原 T × D，外部残差来自原 X。</p></div>
+<div class="deriv"><b>门控前馈</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:304.4px" viewBox="0 0 158.518 16.428" width="304.4" height="31.5" role="img" aria-label="F_t(x)=\big[\operatorname&#123;SiLU}(xW^g_t)\odot(xW^u_t)\big]W^d_t"><use href="#reqn-9"/></svg></div></div>
+<p>上投影产生内容，门分支逐维调节内容，下投影还原宽度。</p></div>
+<div class="deriv"><b>辅助监督示意</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:336.0px" viewBox="0 0 175.026 14.307" width="336.0" height="27.5" role="img" aria-label="\mathcal L=\ell(y,z_L)+\lambda\,\ell\!\left(y,g(z_j,z_L)\right),\quad j&lt;L"><use href="#reqn-10"/></svg></div></div>
+<p>ℓ 接收 logits，g 表示联合浅、深层预测。此式只表达机制，未指定论文没有明确给出的融合函数或权重。</p></div>
+<div class="worked"><h4>算例　头数和位置数不同，残差加在哪里</h4><p>取 T = 3、H = 4、D = 12。每个头从 3 行各收 3 维，头内 FFN 的输入和输出宽度都是 9。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:369.8px" viewBox="0 0 192.583 19.447" width="369.8" height="37.3" role="img" aria-label="(3,12)\xrightarrow&#123;P}(4,9)\xrightarrow&#123;F_&#123;\rm head}+\rm Id}(4,9)\xrightarrow&#123;P^&#123;-1}}(3,12)"><use href="#reqn-53"/></svg></div></div>
+<p>头内残差使用 4 × 9 的重排结果。跨块残差在恢复 3 × 12 后相加。测试逆变换时先关闭 FFN、归一化和额外加法。</p></div>
+<h4>MLP-Mixer、RecLoss 和归一化如何对齐？</h4>
+<p>原始视觉 MLP-Mixer 用两个可学习 MLP 分别沿 token 轴和通道轴运算。此处采用推荐版双层结构，对应 TokenMixer-Large 的 Mixing &amp; Reverting。原文 §3.3.4 称 Auxiliary Loss，附录 A.7 写作 residual loss（ResLoss），为避免混淆，这里沿用论文中的 ResLoss 名称。原论文式 (12)、(16) 把归一化写在相加之后，§3.3.3 的实施说明采用 Pre-RMSNorm。复现时应明确具体顺序。</p>
+<p class="evidence">TokenMixer-Large 4B 表 5 中，去掉 Mixing &amp; Reverting 的 ΔAUC 为 −0.27%，同时移除跨层残差和辅助损失为 −0.04%。后一个数字不能拆成两项独立收益。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2602.06563#page=3" target="_blank" rel="noopener">[4] §3.3 · 图 2、表 5 ↗</a> · <a href="https://arxiv.org/pdf/2105.01601#page=2" target="_blank" rel="noopener">[5] 视觉原型 · §2 ↗</a></div>
+</div></details>
+</div>
+<h3>继续扩容时，三个维度可以分开看</h3>
+<figure id="fig-4">
+{% include ranking-models/plate-04.html %}
+<figcaption><b>图 4</b>固定一个特征位置，沿深度选来源、在通道间学混合，或按样本选专家。权重和激活路径均为示例，三种机制可以独立讨论。</figcaption>
+</figure>
+<p><strong>沿深度选来源。</strong>普通残差把增量逐层相加。Attention Residuals 在同一位置 t 上，为输入和此前各层的输出打分，再沿深度归一化。图 4a 中最新一层占 53%，原输入仍占 10%。这里把原方法用于推荐特征位置，未核实 AttnRes4Rec 的独立同名论文。<sup><a href="#ref-ar" aria-label="文献 6">[6]</a></sup></p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:155.2px" viewBox="0 0 80.817 36.384" width="155.2" height="69.9" role="img" aria-label="h_&#123;\ell,t}=\sum_&#123;j=0}^&#123;\ell-1}\alpha_&#123;\ell jt}\,v_&#123;j,t}"><use href="#reqn-13"/></svg></div><span class="enum">(3)</span></div>
+<p><strong>在通道间学混合。</strong>UniMixer 利用固定置换的 Kronecker 结构，把混合拆成块内变换和块间交换。UniMixing-Lite 再用共享基底和低秩因子降参。训练完成后，不同样本使用相同的混合矩阵。<sup><a href="#ref-un" aria-label="文献 8">[8]</a></sup></p>
+<p><strong>按样本选专家。</strong>Sparse-Pertoken MoE 给每个位置独立的路由器和专家池。图 4c 中 E₀ 常开，另外四选二。加大专家池并保持激活数不变，可以增加总参数量，但路由、分发与负载不均仍会影响延迟。<sup><a href="#ref-tl" aria-label="文献 4">[4]</a></sup></p>
+<div class="notes">
+<details id="s04"><summary><strong>AttnRes4Rec</strong><span>按图中的权重求一次残差</span></summary><div class="detail">
+<p class="hint">AttnRes · 推荐适配示意</p>
+<ol class="steps"><li><b>保存各层增量</b>　初始向量 v₀ 是输入 embedding，vⱼ 是第 j 层子模块的输出。保存增量能避免重复计入已有残差。</li><li><b>沿深度打分</b>　每个目标层有一个可学习向量 wℓ。用它与各来源归一化后的向量做内积，只在深度维做 softmax。</li><li><b>生成下一层输入</b>　用权重组合未经归一化的值，再交给本层计算。内容改变时，权重也会改变。若用于双层 Mixer，宜在布局恢复后跨块聚合。</li></ol>
+<div class="deriv"><b>来源</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:366.2px" viewBox="0 0 190.713 14.307" width="366.2" height="27.5" role="img" aria-label="v_&#123;0,t}=x_t,\qquad v_&#123;j,t}=[F_j(H_j)]_t\quad(1\le j&lt;\ell)"><use href="#reqn-11"/></svg></div></div>
+<p>普通预归一化残差可展开为输入加历层增量，系数都为 1。</p></div>
+<div class="deriv"><b>权重</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:337.2px" viewBox="0 0 175.613 16.428" width="337.2" height="31.5" role="img" aria-label="\alpha_&#123;\ell jt}=\operatorname&#123;softmax}_&#123;j&lt;\ell}\!\left(w_\ell^\top\operatorname&#123;RMSNorm}(v_&#123;j,t})\right)"><use href="#reqn-12"/></svg></div></div>
+<p>打分时 wℓ 和 v 按列向量书写。wℓ 属于目标层，可在所有位置共享。归一化降低向量模长对打分的影响。</p></div>
+<div class="deriv"><b>聚合</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:155.2px" viewBox="0 0 80.817 36.384" width="155.2" height="69.9" role="img" aria-label="h_&#123;\ell,t}=\sum_&#123;j=0}^&#123;\ell-1}\alpha_&#123;\ell jt}\,v_&#123;j,t}"><use href="#reqn-13"/></svg></div></div>
+<p>这是 Full AttnRes 的输入定义。再额外叠加一次固定残差会改变模型。</p></div>
+<div class="worked"><h4>算例　按图中的权重求一次残差</h4><p>固定位置 t 和其中一个通道。输入与三个分支在该通道的值依次为 2、−1、0、3，深度权重取图中的四个数。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:396.6px" viewBox="0 0 206.558 13.948" width="396.6" height="26.8" role="img" aria-label="0.10\cdot2+0.21\cdot(-1)+0.16\cdot0+0.53\cdot3=1.58"><use href="#reqn-54"/></svg></div></div>
+<p>普通累加得到 4。这里 1.58 是目标层读取到的输入。调试时沿来源层求权重和，应对每个位置分别得到 1。</p></div>
+<h4>深层堆叠时怎么节约内存？</h4>
+<p>完整版本处理 L 层、T 个位置时，深度打分和加权约为 O(TL²D)，要保留 O(TLD) 的分支状态。Block AttnRes 先将块内已完成的分支输出累加，再对已完成块和当前块的部分和做注意力。若仅保留 K 个块级来源，跨块存储项约为 O(TKD)。</p>
+<p class="evidence">未核实独立的 AttnRes4Rec 同名论文。图和公式依据 Attention Residuals §3，按推荐特征位置重新标注。DeRes 是 CTR 领域保留恒等路径的另一项工作，不能直接套用其实验结论。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2603.15031#page=4" target="_blank" rel="noopener">[6] Full / Block · §3 ↗</a> · <a href="https://arxiv.org/abs/2606.07980" target="_blank" rel="noopener">[7] 相关 CTR 工作 ↗</a></div>
+</div></details>
+<details id="s05"><summary><strong>UniMixer</strong><span>两块向量如何完成一次可学习混合</span></summary><div class="detail">
+<p class="hint">可学习混合 · 2026</p>
+<ol class="steps"><li><b>找出结构</b>　当 H = T 时，通道小片内部顺序不动，只有 T² 个片段整体交换。固定置换因此能写成片段置换与单位矩阵的 Kronecker 积。</li><li><b>学习局部和全局</b>　将展平向量分成 n 个宽为 B 的块。各自乘本地矩阵，再由全局矩阵混合。对称化、温度和 Sinkhorn 行列交替归一化约束混合权重，后接逐位置 SwiGLU。</li><li><b>UniMixing-Lite 降参</b>　本地矩阵由一组共享基底按块加权生成。全局打分先由低秩因子相乘得到，再约束。训练好的参数在样本之间共享，无需对每个样本计算 QKᵀ。</li></ol>
+<div class="deriv"><b>固定模式</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:293.9px" viewBox="0 0 153.078 17.858" width="293.9" height="34.3" role="img" aria-label="P=G_0\otimes I_&#123;D/T},\qquad G_0\in\mathbb R^&#123;T^2\times T^2}"><use href="#reqn-14"/></svg></div></div>
+<p>这里要求 H = T，且 T 整除 D。对行优先展平的列向量施加 P。</p></div>
+<div class="deriv"><b>分块计算</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:307.2px" viewBox="0 0 159.981 14.651" width="307.2" height="28.1" role="img" aria-label="U_i=x_i\bar B_i,\quad Y=\bar G U,\quad n=TD/B"><use href="#reqn-15"/></svg></div></div>
+<p>U 有 n 行、B 列。Bᵢ 为 B × B，G 为 n × n。无需生成 TD 阶方阵。</p></div>
+<div class="deriv"><b>矩阵约束</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:189.9px" viewBox="0 0 98.89 28.648" width="189.9" height="55.0" role="img" aria-label="\bar W=\operatorname&#123;SK}\!\left(\frac&#123;W+W^\top}&#123;2\tau}\right)"><use href="#reqn-16"/></svg></div></div>
+<p>SK 先取指数再交替缩放行与列。有限次迭代近似双随机，低温使分布更尖锐。</p></div>
+<div class="deriv"><b>Lite</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:348.7px" viewBox="0 0 181.626 39.851" width="348.7" height="76.5" role="img" aria-label="\bar B_i=\operatorname&#123;SK}\!\left(\sum_&#123;j=1}^&#123;b}\omega_&#123;ij}Z_j\right),\quad\bar G=\operatorname&#123;SK}(A_gB_g)"><use href="#reqn-17"/></svg></div></div>
+<p>A_g 和 B_g 的内维为 r，Zⱼ 是共享基。低秩约束施加在归一化前的打分矩阵上。</p></div>
+<div class="worked"><h4>算例　两块向量如何完成一次可学习混合</h4><p>为便于手算，缩小到两块。输入依次为 (1, 2)、(3, 4)。块内先保持第一块、交换第二块的两维，得到 U。取已归一化的块间矩阵 G。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:331.2px" viewBox="0 0 172.492 27.896" width="331.2" height="53.6" role="img" aria-label="Y=\begin&#123;bmatrix}.75&amp;.25\\.25&amp;.75\end&#123;bmatrix}\begin&#123;bmatrix}1&amp;2\\4&amp;3\end&#123;bmatrix}=\begin&#123;bmatrix}1.75&amp;2.25\\3.25&amp;2.75\end&#123;bmatrix}"><use href="#reqn-55"/></svg></div></div>
+<p>两列的和在块间混合前后都为 5，因为 G 的每列和为 1。有限轮 Sinkhorn 只能近似满足这个条件，复现时应同时记录行和、列和误差。</p></div>
+<h4>压缩了多少参数？</h4>
+<p>只算混合参数，完整矩阵需 (TD)²，分块版需 nB² + n²，Lite 需 bB² + nb + 2nr。取 T = 16、D = 256、B = 64、b = 4、r = 8，则三者为 16,777,216、266,240、17,664。SK 含非线性，不能据此把最终计算也宣称为低秩乘法。完整模型另有 SiameseNorm 双流和温度退火。</p>
+<p class="evidence">UniMixer 表 3 的 6.57M 留存任务中，原始 AUC 为 0.748464，去掉温度系数后为 0.746819，绝对差为 0.001645。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2604.00590#page=6" target="_blank" rel="noopener">[8] §4.3–4.5 · 图 3、表 3 ↗</a></div>
+</div></details>
+<details id="s06"><summary><strong>Sparse-Pertoken MoE</strong><span>常开专家是否参与 softmax</span></summary><div class="detail">
+<p class="hint">条件计算 · 2026</p>
+<ol class="steps"><li><b>先放大再拆分</b>　把加宽的逐位置 SwiGLU 沿中间维拆成子专家，每个子专家都有上投影、门控和下投影。仅切分同一宽度不会增加参数量。</li><li><b>常开与路由并存</b>　本位置的常开专家接收所有经过该位置的样本。其余专家按路由 logits 的 Top-(k−1) 选择，并在选中集合里做 softmax。</li><li><b>执行与合并</b>　把分配到同一专家的向量聚在一起计算，然后按原顺序还原。论文增加门值缩放，并减小下投影的初始尺度，以稳定深层训练。</li></ol>
+<div class="deriv"><b>路由</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:485.1px" viewBox="0 0 252.636 15.714" width="485.1" height="30.2" role="img" aria-label="s_t=x_tW_t^R,\quad\mathcal I_t=\operatorname&#123;TopK}(s_t,k-1),\quad g_t=\operatorname&#123;softmax}(s_&#123;t,\mathcal I_t})"><use href="#reqn-18"/></svg></div></div>
+<p>此处 k 含常开专家。上标 R 指 Router，每个位置各有一套权重。</p></div>
+<div class="deriv"><b>加权输出</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:282.3px" viewBox="0 0 147.045 28.344" width="282.3" height="54.4" role="img" aria-label="y_t=E_&#123;t,0}(x_t)+\alpha\sum_&#123;e\in\mathcal I_t}g_&#123;t,e}E_&#123;t,e}(x_t)"><use href="#reqn-19"/></svg></div></div>
+<p>常开专家输出不参与门值归一化。α 控制路由分支的整体尺度。</p></div>
+<div class="deriv"><b>专家参数</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:314.4px" viewBox="0 0 163.771 12.841" width="314.4" height="24.7" role="img" aria-label="P_&#123;\rm all}\simeq 3TEDf,\qquad P_&#123;\rm active}\simeq 3TkDf"><use href="#reqn-20"/></svg></div></div>
+<p>E 含常开专家，f 是每个子专家的中间宽度。忽略偏置和路由器，仅按单条样本计算。</p></div>
+<div class="worked"><h4>算例　常开专家是否参与 softmax</h4><p>看图中用户这一行。设路由专家 E2、E3 入选，门控 logits 为 ln 3 和 0。常开、E2、E3 在一个输出通道的值分别为 0.4、1.2、−0.4，缩放系数 α = 1。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:529.2px" viewBox="0 0 275.628 13.948" width="529.2" height="26.8" role="img" aria-label="(g_2,g_3)=(0.75,0.25),\quad y=0.4+0.75(1.2)+0.25(-0.4)=1.2"><use href="#reqn-56"/></svg></div></div>
+<p>只在入选的路由专家之间归一化。固定路由结果再修改未选专家的权重，该样本输出应不变。</p></div>
+<h4>总参数变大，延迟会不变吗？</h4>
+<p>固定 k 与 f，把 E 从 8 增至 32，专家权重总量变为 4 倍，单样本激活的专家权重数量不变。路由分数、显存占用、分发与收集、负载不均仍会影响吞吐。论文的稀疏训练与稀疏推理也区别于 RankMixer 的密集训练、稀疏推理策略。</p>
+<p class="evidence">TokenMixer-Large 表 6 在总参数与激活参数对齐时，将逐位置专家换成普通稀疏 MoE，报告 ΔAUC 为 −0.10%。建议同时查看每个位置的专家利用率与尾延迟。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2602.06563#page=4" target="_blank" rel="noopener">[4] §3.4 · 式 19–21、表 6 ↗</a> · <a href="https://arxiv.org/abs/2507.15551" target="_blank" rel="noopener">[3] 原版路由 · §3.4 ↗</a></div>
+</div></details>
+</div>
+<h2 id="sequence"><i>02</i>一段历史需要读多细？</h2>
+<p class="subtitle">Sequence Scaling　·　限制可见范围，压缩状态，减少查询</p>
+<p>把输入换成 N 个按时间排列的事件。Transformer 让每个事件同时生成查询 Q、键 K 和值 V。查询决定要找什么，键参与匹配，值提供读出的内容。注意力按行归一化，多头结果合并后再经过逐位置 FFN。<sup><a href="#ref-tr" aria-label="文献 9">[9]</a></sup></p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:364.7px" viewBox="0 0 189.956 28.648" width="364.7" height="55.0" role="img" aria-label="A=\operatorname&#123;softmax}_&#123;\rm row}\!\left(\frac&#123;QK^\top}&#123;\sqrt d}+\mathcal M\right),\quad O=AV"><use href="#reqn-22"/></svg></div><span class="enum">(4)</span></div>
+<figure id="fig-5">
+{% include ranking-models/plate-05.html %}
+<figcaption><b>图 5</b>因果注意力与局部感受野。左图主对角线上方被屏蔽。右图每层最多读 4 个位置，经过两层，事件 10 可以间接收到事件 4 的信息。</figcaption>
+</figure>
+<p>若兴趣主要在最近几首歌里变化，<strong>滑窗注意力</strong>可以把每一行限制到最近 W 个位置。窗口包含自己时，L 层最多覆盖 1 + L(W − 1) 个连续事件。两周前偶然听过的那首歌，可能仍在窗口之外。这里画的是因果窗口，Longformer 还讨论了双向和全局位置。<sup><a href="#ref-sw" aria-label="文献 10">[10]</a></sup></p>
+<div class="notes">
+<details id="s07"><summary><strong>Transformer</strong><span>一行 softmax 如何屏蔽未来</span></summary><div class="detail">
+<p class="hint">全注意力 · 2017</p>
+<ol class="steps"><li><b>组成事件</b>　把歌曲 ID、行为类型、时间间隔等嵌入合为一个事件向量，再加入位置或时间编码。仅靠点积注意力无法区分输入顺序。</li><li><b>逐行读取</b>　Q 决定想读什么，K 决定如何匹配，V 提供要写回的内容。每个头独立打分，按键位置归一化，拼接后再投影。</li><li><b>逐位更新</b>　FFN 在位置之间共享参数。原版 Transformer 用 Post-LN。下式按这一版本表达，深层排序模型也常采用 Pre-Norm。</li></ol>
+<div class="deriv"><b>每个头</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:321.3px" viewBox="0 0 167.341 13.643" width="321.3" height="26.2" role="img" aria-label="Q=SW_Q,\quad K=SW_K,\quad V=SW_V"><use href="#reqn-21"/></svg></div></div>
+<p>S 为 N × D，单头 Q、K 的宽度为 d，V 的宽度为 dᵥ。</p></div>
+<div class="deriv"><b>缩放点积</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:364.7px" viewBox="0 0 189.956 28.648" width="364.7" height="55.0" role="img" aria-label="A=\operatorname&#123;softmax}_&#123;\rm row}\!\left(\frac&#123;QK^\top}&#123;\sqrt d}+\mathcal M\right),\quad O=AV"><use href="#reqn-22"/></svg></div></div>
+<p>可见位置的掩码为 0，其他位置为 −∞。除以 √d 可控制高维内积的尺度。</p></div>
+<div class="deriv"><b>残差块</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:417.2px" viewBox="0 0 217.272 13.948" width="417.2" height="26.8" role="img" aria-label="U=\operatorname&#123;LN}(S+\operatorname&#123;MHA}(S)),\quad Y=\operatorname&#123;LN}(U+\operatorname&#123;FFN}(U))"><use href="#reqn-23"/></svg></div></div>
+<p>MHA 将多个头的 O 拼接并做输出投影。两层 FFN 先升维、激活，再映射回 D。</p></div>
+<div class="worked"><h4>算例　一行 softmax 如何屏蔽未来</h4><p>第 2 个位置的查询得到三个已缩放的分数 0、ln 3、10。三个值为 2、10、1000。因果掩码把最后一个分数置为负无穷。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:446.0px" viewBox="0 0 232.29 13.948" width="446.0" height="26.8" role="img" aria-label="a_2=\operatorname&#123;softmax}(0,\ln 3,-\infty)=(1/4,3/4,0),\qquad o_2=8"><use href="#reqn-57"/></svg></div></div>
+<p>极大的未来值也不会改变输出。只在 softmax 后把最后一项清零却不重新归一化，会让前两个键的总权重远小于 1。</p></div>
+<h4>瓶颈来自哪里？</h4>
+<p>序列长度为 N 时，全连接注意力有 N² 个查询与键的配对。因果版本有效配对为 N(N+1)/2。全部头的注意力核心为 O(N²D)，投影和 FFN 还有 O(ND² + NDd_ff)。流式分块可降低中间矩阵的显存开销，完整的两两打分仍是二次计算。</p>
+<p class="evidence">预测下一事件时需要屏蔽未来。单次曝光排序若全部历史都已发生，可以使用双向历史编码，前提是输入严格截止到请求时刻。Padding 位在两种设置中都需要屏蔽。</p>
+<div class="src"><a href="https://arxiv.org/pdf/1706.03762#page=4" target="_blank" rel="noopener">[9] §3.1–3.3 · 式 1–2 ↗</a></div>
+</div></details>
+<details id="s08"><summary><strong>Sliding Window</strong><span>算清感受野与配对数</span></summary><div class="detail">
+<p class="hint">Sparse Attention · 2020</p>
+<ol class="steps"><li><b>指定窗口</b>　取因果窗口 W，包含自己与此前至多 W−1 个事件。序列起点没有足够历史时，只取真实存在的位置。</li><li><b>局部归一化</b>　只在可见键集合中计算 softmax。若先生成 N × N 稠密矩阵再加掩码，虽然数值正确，通常省不下打分计算。</li><li><b>扩展感受野</b>　连续 L 层的理论可达长度至多为 1 + L(W−1)。加入膨胀间隔或少数全局位置，可缩短远距离传播路径。</li></ol>
+<div class="deriv"><b>可见集合</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:272.9px" viewBox="0 0 142.131 13.948" width="272.9" height="26.8" role="img" aria-label="\mathcal J_i=\&#123;\max(1,i-W+1),\ldots,i\}"><use href="#reqn-24"/></svg></div></div>
+<p>这里采用单向因果窗口。Longformer 原文还讨论左右双向窗口。</p></div>
+<div class="deriv"><b>局部注意力</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:286.0px" viewBox="0 0 148.964 35.365" width="286.0" height="67.9" role="img" aria-label="o_i=\sum_&#123;j\in\mathcal J_i}\frac&#123;\exp(q_i k_j^\top/\sqrt d)}&#123;\sum_&#123;u\in\mathcal J_i}\exp(q_i k_u^\top/\sqrt d)}v_j"><use href="#reqn-25"/></svg></div></div>
+<p>窗口以外的事件不参与分子或分母。</p></div>
+<div class="deriv"><b>配对数</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:440.2px" viewBox="0 0 229.264 34.951" width="440.2" height="67.1" role="img" aria-label="C=\sum_&#123;i=1}^N\min(i,W)=NW-\frac&#123;W(W-1)}2\quad(W\le N)"><use href="#reqn-26"/></svg></div></div>
+<p>固定 W 且有稀疏实现时，注意力核心为 O(NWD)。</p></div>
+<div class="worked"><h4>算例　算清感受野与配对数</h4><p>用图中的 10 个事件和宽度为 4 的因果窗口。前 3 行分别读 1、2、3 个键，第 4 至 10 行都读 4 个键。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:454.9px" viewBox="0 0 236.941 13.948" width="454.9" height="26.8" role="img" aria-label="C=1+2+3+7\cdot4=34,\qquad R_2=1+2(4-1)=7"><use href="#reqn-58"/></svg></div></div>
+<p>最后一行在一层后能读到事件 7–10，两层后可接收事件 4–10 的信息。34 是一层全序列的配对数，7 是两层后一个位置的可达范围。</p></div>
+<h4>音乐场景里容易漏掉什么？</h4>
+<p>如果用户几个月前多次收藏某位歌手，最近却只播放白噪声，纯滑窗中的最后位置可能无法直接读取旧偏好。可额外让候选查询读取全历史，或保留全局摘要。对自回归任务，全局摘要也必须遵守时间边界。</p>
+<p class="evidence">图里的 W 表示含自己的总可见宽度。不同实现有的用单侧半径或左右各 W 个位置，比较配置前要先换算为同一窗口定义。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2004.05150#page=3" target="_blank" rel="noopener">[10] Longformer · §3、图 2 ↗</a></div>
+</div></details>
+</div>
+<h3>远处偶尔有用，如何保留？</h3>
+<figure id="fig-6">
+{% include ranking-models/plate-06.html %}
+<figcaption><b>图 6</b>MoBA 保留选中块的原始键值。线性注意力把事件写入前缀状态，实线累加键值外积，虚线累加用于归一化的键特征。</figcaption>
+</figure>
+<p><strong>MoBA 先挑片段。</strong>按连续位置分块，用块内平均键和查询做一次粗匹配。图 6a 的第 18 个事件选中 B₁、B₃，并保留当前块的 17、18。最终对 10 个键统一做 softmax。完整当前块含有未来事件，不能用它的均值参与因果路由。<sup><a href="#ref-mb" aria-label="文献 11">[11]</a></sup></p>
+<p><strong>Linear Attention 累计统计量。</strong>将相似度写成核特征的内积，先累加下式中的 S 和 z，再用查询分别读取分子、分母。状态大小与历史长度无关，代价是改变了相似度函数，通常无法精确还原标准 softmax。<sup><a href="#ref-li" aria-label="文献 12">[12]</a></sup></p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:366.1px" viewBox="0 0 190.693 15.432" width="366.1" height="29.6" role="img" aria-label="S_i=S_&#123;i-1}+\phi(k_i)v_i^\top,\qquad z_i=z_&#123;i-1}+\phi(k_i)"><use href="#reqn-31"/></svg></div><span class="enum">(5)</span></div>
+<div class="notes">
+<details id="s09"><summary><strong>MoBA</strong><span>为什么不能把三个块的输出直接平均</span></summary><div class="detail">
+<p class="hint">Mixture of Block Attention · 2025</p>
+<ol class="steps"><li><b>生成块摘要</b>　将 K、V 连续分块，每块 B 个位置。块内 K 的均值只用于检索，细粒度计算仍然使用原始 K、V。</li><li><b>路由历史块</b>　当前查询与所有已完成块的摘要做内积，选 k 个最高分的过去块。当前块强制保留，并在块内应用因果掩码。</li><li><b>联合归一化</b>　用所有入选位置共同构成一次注意力。分块计算时必须用各块的 softmax 归一化常数合并结果，直接平均会改变各块权重。</li></ol>
+<div class="deriv"><b>块打分</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:270.4px" viewBox="0 0 140.837 31.403" width="270.4" height="60.3" role="img" aria-label="\bar k_b=\frac1&#123;|I_b|}\sum_&#123;j\in I_b}k_j,\qquad s_&#123;ib}=q_i\bar k_b^\top"><use href="#reqn-27"/></svg></div></div>
+<p>I_b 为连续键位置。原版路由无额外可训练门控网络。</p></div>
+<div class="deriv"><b>动态集合</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:373.6px" viewBox="0 0 194.559 40.132" width="373.6" height="77.1" role="img" aria-label="\mathcal J_i=\left(\bigcup_&#123;b\in\operatorname&#123;TopK}_&#123;b&lt;c}(s_&#123;ib},k)}I_b\right)\cup\&#123;j\in I_c:j\le i\}"><use href="#reqn-28"/></svg></div></div>
+<p>c 为当前块，k 在本文中专指额外选择的过去块数量。</p></div>
+<div class="deriv"><b>打分上界</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:229.0px" viewBox="0 0 119.254 27.896" width="229.0" height="53.6" role="img" aria-label="O\!\left(Nd\left(\frac&#123;N}&#123;B}+(k+1)B\right)\right)"><use href="#reqn-29"/></svg></div></div>
+<p>前项是块级检索，后项是选中位置的精算。这里省略 Top-k 选择开销，假定值宽与键宽同阶。</p></div>
+<div class="worked"><h4>算例　为什么不能把三个块的输出直接平均</h4><p>图中选中 B1、B3、当前块前缀。设三块中指数权重之和分别为 8、4、2，块内已归一化的标量输出为 1、4、9。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:403.7px" viewBox="0 0 210.258 24.809" width="403.7" height="47.6" role="img" aria-label="o=\frac&#123;8\cdot1+4\cdot4+2\cdot9}&#123;8+4+2}=3,\qquad \frac&#123;1+4+9}&#123;3}=\frac&#123;14}&#123;3}"><use href="#reqn-59"/></svg></div></div>
+<p>先按块做 softmax 也能得到精确结果。记录每块 log-sum-exp，再对这些数做一次 softmax，作为块输出的合并权重。</p></div>
+<h4>块越大，计算越省吗？</h4>
+<p>增大 B 会减少摘要数量，却会增加每个选中块内的细算量，还可能稀释块中稀有兴趣。取 B 固定且所有位置都要查询时，枚举块摘要的 N²/B 项仍会增长。评估时要同时看路由耗时、命中率与块内有效信息密度。</p>
+<p class="evidence">因果模型不能把当前块的完整均值拿来参与路由，均值可能含未来事件。MoBA 选择的是上下文块，稀疏 MoE 选择的是参数子网络。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2502.13189#page=3" target="_blank" rel="noopener">[11] §2.2 · 式 3–6 ↗</a></div>
+</div></details>
+<details id="s10"><summary><strong>Linear Attention</strong><span>两个事件写入同一个前缀状态</span></summary><div class="detail">
+<p class="hint">核特征映射 · 2020</p>
+<ol class="steps"><li><b>改变相似度</b>　用非负特征映射 φ 将键和查询投到 r 维。论文给出 ELU(x)+1 的例子。替换核函数后，结果一般与标准 softmax 注意力不同。</li><li><b>写入状态</b>　每一步把 φ(k) 与 v 的外积累加进矩阵 S，同时把 φ(k) 加到向量 z。所有过去事件被压缩到这两项中。</li><li><b>规范化读取</b>　查询先与 S 相乘取得加权内容，再除以与 z 的内积。需要严格只看过去时，应先读取旧状态，再写入当前事件。</li></ol>
+<div class="deriv"><b>核函数</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:380.1px" viewBox="0 0 197.984 15.432" width="380.1" height="29.6" role="img" aria-label="\kappa(q,k)=\phi(q)^\top\phi(k),\qquad \phi(x)=\operatorname&#123;ELU}(x)+1"><use href="#reqn-30"/></svg></div></div>
+<p>本节 φ(q)、φ(k)、v 按列向量书写。</p></div>
+<div class="deriv"><b>前缀累计</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:366.1px" viewBox="0 0 190.693 15.432" width="366.1" height="29.6" role="img" aria-label="S_i=S_&#123;i-1}+\phi(k_i)v_i^\top,\qquad z_i=z_&#123;i-1}+\phi(k_i)"><use href="#reqn-31"/></svg></div></div>
+<p>S₀ 和 z₀ 从零开始。每头状态大小分别为 r × dᵥ 与 r。</p></div>
+<div class="deriv"><b>读取</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:161.6px" viewBox="0 0 84.16 28.508" width="161.6" height="54.7" role="img" aria-label="o_i^\top=\frac&#123;\phi(q_i)^\top S_i}&#123;\phi(q_i)^\top z_i+\varepsilon}"><use href="#reqn-32"/></svg></div></div>
+<p>ε 是工程上稳定分母的小量。单头核心计算为 O(Nrdᵥ)，固定 r、dᵥ 时随 N 线性增长。</p></div>
+<div class="worked"><h4>算例　两个事件写入同一个前缀状态</h4><p>键映射依次为 (1, 1) 和 (2, 1)，值是标量 2 和 5。查询映射为 (1, 1)。为便于核对，略去稳定项 ε。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:386.7px" viewBox="0 0 201.399 27.896" width="386.7" height="53.6" role="img" aria-label="S_2=\binom&#123;12}&#123;7},\quad z_2=\binom&#123;3}&#123;2},\quad o_2=\frac&#123;12+7}&#123;3+2}=3.8"><use href="#reqn-60"/></svg></div></div>
+<p>直接用核相似度展开，两个事件的权重正比于 2 和 3。加权值 (2×2 + 3×5)/5 也等于 3.8，可作为递推实现的对照。</p></div>
+<h4>为什么可以先把 K 和 V 相乘？</h4>
+<p>展开分子得到 ∑ⱼ [φ(q)ᵀφ(kⱼ)]vⱼᵀ。利用矩阵乘法结合律，把只依赖查询的 φ(q)ᵀ 提到求和外面，就能复用所有键值的外积和。标准 softmax 里的指数点积一般没有这样的有限维精确分解。</p>
+<p class="evidence">固定大小描述的是流式推理状态。训练时若保留每个前缀矩阵做朴素反向传播，显存仍随 N 增加。长度适中时还应实测核映射、扫描和并行效率。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2006.16236#page=3" target="_blank" rel="noopener">[12] §3.2–3.4 · 式 6–7 ↗</a></div>
+</div></details>
+</div>
+<h3>只需要几个输出时，谁来提问？</h3>
+<figure id="fig-7">
+{% include ranking-models/plate-07.html %}
+<figcaption><b>图 7</b>左侧由可学习的潜变量查询历史，再让槽位彼此交互。右侧由候选 x 发问，以前各层的读出结果共同修正后续查询。</figcaption>
+</figure>
+<p><strong>Perceiver</strong> 用 M 个潜变量读取 N 个事件，再在 M 个槽位之间做自注意力。单轮两部分分别产生 MN 和 M² 对。多个槽位可以关注同一首歌。原版允许反复读取输入，并不要求每层都减少槽位。<sup><a href="#ref-pe" aria-label="文献 13">[13]</a></sup></p>
+<p><strong>STCA</strong> 让候选直接发问。如果第一次读出的是相似曲风，第二次可以结合候选继续寻找相同歌手。每层由候选与已有读出共同更新查询，不显式计算历史事件之间的两两注意力。<sup><a href="#ref-st" aria-label="文献 14">[14]</a></sup></p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:325.7px" viewBox="0 0 169.652 16.348" width="325.7" height="31.4" role="img" aria-label="q_&#123;i+1}=\operatorname&#123;LN}\!\left(F_&#123;i+1}\!\left([o_1\Vert\cdots\Vert o_i\Vert x]W_C^&#123;i+1}\right)\right)"><use href="#reqn-37"/></svg></div><span class="enum">(6)</span></div>
+<p>单条候选每层每头只需要 N 对，但换一首候选就要重新匹配。<strong>能否复用，取决于哪一步开始引入候选信息。</strong></p>
+<div class="notes">
+<details id="s11"><summary><strong>Perceiver</strong><span>每次重新读取原序列要多付多少</span></summary><div class="detail">
+<p class="hint">Latent bottleneck · 2021</p>
+<ol class="steps"><li><b>初始化槽位</b>　学习一个 M × D 的初始数组 Z₀。不同样本从相同参数出发，读完历史后形成各自的兴趣状态。M 通常远小于 N。</li><li><b>交叉读取</b>　由 latent 提供 Q，原始行为提供 K/V，得到 M 行输出。每个槽位可以关注多个事件，同一事件也可以贡献给多个槽位。</li><li><b>短序列推理</b>　在 M 个槽位之间做多层自注意力和 FFN，使不同兴趣交流。必要时带着更新后的查询再次读入原始历史。</li></ol>
+<div class="deriv"><b>输入蒸馏</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:262.9px" viewBox="0 0 136.918 13.948" width="262.9" height="26.8" role="img" aria-label="U_r=Z_r+\operatorname&#123;CrossAttn}(Z_r,S,S)"><use href="#reqn-33"/></svg></div></div>
+<p>注意力图形状为 M × N。为突出信息流，略去归一化及交叉注意力后的逐位 FFN。</p></div>
+<div class="deriv"><b>潜空间交互</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:252.4px" viewBox="0 0 131.483 16.184" width="252.4" height="31.1" role="img" aria-label="Z_&#123;r+1}=\operatorname&#123;Transformer}_&#123;\rm latent}^&#123;\,L_r}(U_r)"><use href="#reqn-34"/></svg></div></div>
+<p>每个 latent 层的注意力图为 M × M。Z 的位置数由读取端决定。</p></div>
+<div class="deriv"><b>核心开销</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:214.7px" viewBox="0 0 111.811 16.08" width="214.7" height="30.9" role="img" aria-label="O\!\left(D\left(RMN+L_&#123;\rm lat}M^2\right)\right)"><use href="#reqn-35"/></svg></div></div>
+<p>R 为读入次数，L_lat 为所有轮次中的 latent 自注意力总层数。</p></div>
+<div class="worked"><h4>算例　每次重新读取原序列要多付多少</h4><p>取 N = 12、M = 4。先读取一次原序列，再做三层 latent 自注意力。以下均按单头计数。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:468.0px" viewBox="0 0 243.734 14.53" width="468.0" height="27.9" role="img" aria-label="C=4\cdot12+3\cdot4^2=96,\qquad C_&#123;\rm reread}=96+4\cdot12=144"><use href="#reqn-61"/></svg></div></div>
+<p>再读一次会增加 48 对，槽位数量依然是 4。检查交叉注意力的 softmax 轴，其长度应为 12，每个槽位分别归一化。</p></div>
+<h4>槽位与聚类中心有何区别？</h4>
+<p>可把槽位理解成学习到的软查询。注意力沿历史位置归一化，每个槽位独立取证，没有要求所有槽位互斥地瓜分样本，也没有显式最小化簇内距离。若多个槽位总读相近事件，可监控注意力重叠率并尝试减少 M。</p>
+<p class="evidence">这里的可学习变量对应 latent。原版首先从 N 压到 M，之后可反复使用同样宽度。再把 M 逐层减小属于可选改造。HELIX 则从真实历史中选择查询，来源不同。</p>
+<div class="src"><a href="https://proceedings.mlr.press/v139/jaegle21a/jaegle21a.pdf#page=3" target="_blank" rel="noopener">[13] ICML · §2、图 1 ↗</a></div>
+</div></details>
+<details id="s12"><summary><strong>STCA</strong><span>第 3 层查询为何有 768 维输入</span></summary><div class="detail">
+<p class="hint">Stacked Target Cross Attention · 2025</p>
+<ol class="steps"><li><b>逐层准备历史</b>　候选向量 x 经 SwiGLU 和 LN 生成初始 q₁。每层对原历史 S 做独立的逐事件变换 Hᵢ，投影得到该层 K/V。</li><li><b>一行读全历史</b>　每头只有一行查询，在 N 个历史键之间归一化。多头输出合并为 oᵢ。不同候选可对同一段历史给出不同权重。</li><li><b>保留历次摘要</b>　将 o₁ 到 oᵢ 与原候选拼接，投影回 D 维再生成下一层 q。最终汇总所有摘要，与用户、候选等特征一起交给 RankMixer 预测。</li></ol>
+<div class="deriv"><b>单头读取</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:362.9px" viewBox="0 0 189.036 28.648" width="362.9" height="55.0" role="img" aria-label="o_i=\operatorname&#123;softmax}\!\left(\frac&#123;(q_iW_Q)(H_iW_K)^\top}&#123;\sqrt d}\right)(H_iW_V)"><use href="#reqn-36"/></svg></div></div>
+<p>为便于阅读省略头下标和合并投影。每个候选单层的注意力核心为 O(ND)。</p></div>
+<div class="deriv"><b>更新查询</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:325.7px" viewBox="0 0 169.652 16.348" width="325.7" height="31.4" role="img" aria-label="q_&#123;i+1}=\operatorname&#123;LN}\!\left(F_&#123;i+1}\!\left([o_1\Vert\cdots\Vert o_i\Vert x]W_C^&#123;i+1}\right)\right)"><use href="#reqn-37"/></svg></div></div>
+<p>这里 o 表示多头合并后的结果，W_C 形状为 (i+1)D × D，F 为 SwiGLU。</p></div>
+<div class="deriv"><b>等价重排</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:405.0px" viewBox="0 0 210.917 28.648" width="405.0" height="55.0" role="img" aria-label="\alpha=\operatorname&#123;softmax}\!\left(\frac&#123;(qW_QW_K^\top)H^\top}&#123;\sqrt d}\right),\quad o=(\alpha H)W_V"><use href="#reqn-38"/></svg></div></div>
+<p>式 (11) 把键投影移到短查询一端，值投影移到聚合之后，减少长序列投影中间量。</p></div>
+<div class="worked"><h4>算例　第 3 层查询为何有 768 维输入</h4><p>设候选 x、前两层多头输出都为 256 维。拼接后先压回 256 维，再用 SwiGLU 和归一化生成 q₃。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:302.2px" viewBox="0 0 157.381 30.238" width="302.2" height="58.1" role="img" aria-label="\underbrace&#123;[o_1\Vert o_2\Vert x]}_&#123;1\times768}\;\underbrace&#123;W_C^&#123;3}}_&#123;768\times256}\ \longrightarrow\ q_3\in\mathbb R^&#123;1\times256}"><use href="#reqn-62"/></svg></div></div>
+<p>在 N = 4096 时，单候选每头每层仍只产生 1 × 4096 个分数。只保留 o₂ 会丢失从第一层直接到第三层的连接。</p></div>
+<h4>单候选线性，为何多候选仍可能昂贵？</h4>
+<p>一条请求有 C 首候选时，每层仍需进行约 CN 次匹配。Request Level Batching 把同一请求样本聚在一起，复用历史侧计算。论文还用稀疏训练、密集推理做长度外推。序列侧逐行 FFN 的成本要和注意力分开核算。</p>
+<p class="evidence">论文表 2 在 512 个历史位置、4 层复杂版 STCA 的组件实验里，Query Fusion 对应 ΔAUC +0.06%。单查询的矩阵重排依赖线性投影，不能跨过非线性门控随意挪动。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2511.06077#page=3" target="_blank" rel="noopener">[14] §3.1–3.3 · 式 7、11 ↗</a></div>
+</div></details>
+</div>
+<div class="notes"><details id="lab"><summary><strong>单头算量实验</strong><span>改变序列长度、滑窗和块大小</span></summary><div class="detail">
+ <p class="lab-intro">只数有效的 Query–Key 配对，以双向全注意力的配对数为 100%。改变参数，观察减少查询和限制可见范围的差别。</p>
+ <div class="labpanel"><div class="sliders js"><label>历史长度 N<select id="lenN"><option value="512" >512</option><option value="1024" >1,024</option><option value="2048" >2,048</option><option value="4096" selected>4,096</option><option value="8192" >8,192</option><option value="16384" >16,384</option><option value="32768" >32,768</option><option value="65536" >65,536</option></select></label><label>窗口 W<select id="winW"><option value="32" >32</option><option value="64" >64</option><option value="128" >128</option><option value="256" selected>256</option><option value="512" >512</option></select></label><label>块宽 B<select id="blkB"><option value="16" >16</option><option value="32" >32</option><option value="64" >64</option><option value="128" selected>128</option><option value="256" >256</option><option value="512" >512</option></select></label><label>历史块 k<select id="topK"><option value="1" >1</option><option value="2" >2</option><option value="3" selected>3</option><option value="4" >4</option><option value="8" >8</option><option value="16" >16</option></select></label><label>槽位 M<select id="latM"><option value="8" >8</option><option value="16" >16</option><option value="32" >32</option><option value="64" selected>64</option><option value="128" >128</option><option value="256" >256</option></select></label></div><p id="labvalues"></p><noscript>静态示例取 N = 4096，W = 256，B = 128，k = 3，M = 64。</noscript>
+ <div class="labrow labhead"><span>算子</span><span>相对规模</span><span>配对数</span><span>占比</span></div>
+ <div id="labrows" aria-live="polite"><div class="labrow"><div><strong>全量双向</strong><small>N²</small></div><div class="labbar"><i style="width:100.0%"></i></div><output>16,777,216</output><span class="pct">100.000%</span></div><div class="labrow"><div><strong>全量因果</strong><small>N(N+1)/2</small></div><div class="labbar"><i style="width:50.01220703125%"></i></div><output>8,390,656</output><span class="pct">50.012%</span></div><div class="labrow"><div><strong>因果滑窗</strong><small>∑ min(i, W)</small></div><div class="labbar"><i style="width:6.055450439453125%"></i></div><output>1,015,936</output><span class="pct">6.055%</span></div><div class="labrow"><div><strong>MoBA</strong><small>选中块 + 当前前缀</small></div><div class="labbar"><i style="width:10.36376953125%"></i></div><output>1,738,752</output><span class="pct">10.364%</span></div><div class="labrow"><div><strong>Perceiver</strong><small>MN + M²</small></div><div class="labbar"><i style="width:1.5869140625%"></i></div><output>266,240</output><span class="pct">1.587%</span></div><div class="labrow"><div><strong>STCA</strong><small>1 × N</small></div><div class="labbar"><i style="width:0.0244140625%"></i></div><output>4,096</output><span class="pct">0.024%</span></div></div>
+ <div class="labnote"><strong>MoBA 另需 <span id="route">63,488</span> 次块级打分</strong><div id="routedetail">共 32 块。每个查询对已结束的块逐一打分，再选至多 3 块。</div></div></div>
+ <p class="foot">为方便复算，N 均能被 B 整除。MoBA 以第 0 块起算，第 j 块贡献 B² min(j,k) + B(B+1)/2 对。Perceiver 计一次交叉读取加一次槽位自注意力。STCA 计单个候选的一层。Linear Attention 使用外积状态，无法用相同配对数衡量。</p><p class="foot">表中未计 QKV 投影、FFN、Top-k、数据搬运和并行开销。配对数的比例不能直接推算端到端时延。</p></div></details></div>
+<h2 id="joint"><i>03</i>候选在哪一步进入历史？</h2>
+<p class="subtitle">Dense × Sequence　·　掩码、查询与缓存的分工</p>
+<h3>OneTrans 把读取关系写进一张掩码</h3>
+<p>按顺序放入 7 个行为位置 S 和 3 个非序列位置 NS。因果掩码使行为看不到候选，排在后面的非序列位置却能看到历史。这个方向性让同一份行为前缀有机会被多个候选复用。<sup><a href="#ref-on" aria-label="文献 15">[15]</a></sup></p>
+<figure id="fig-8">
+{% include ranking-models/plate-08.html %}
+<figcaption><b>图 8</b>OneTrans 的金字塔。第一块保留原序列第 4 至 10 行的查询，每行分别读 4 到 10 个键。浅色前三行不再输出，前三列仍可见。</figcaption>
+</figure>
+<p>把查询数从 10 压到 7，<strong>本层的键和值仍有 10 行</strong>。正确的计算量是 4 + 5 + ⋯ + 10 = 49 对。若直接生成 7 × 7 的下三角，就只剩 28 对，还会丢掉可见的早期行为。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:355.2px" viewBox="0 0 184.979 13.948" width="355.2" height="26.8" role="img" aria-label="\mathcal Q_\ell=\&#123;n_\ell-n_&#123;\ell+1}+1,\ldots,n_\ell\},\quad n_&#123;\ell+1}\ge T"><use href="#reqn-40"/></svg></div><span class="enum">(7)</span></div>
+<div class="notes">
+<details id="s13"><summary><strong>OneTrans</strong><span>矩形因果掩码如何确定起始行</span></summary><div class="detail">
+<p class="hint">统一因果序列 · 2025</p>
+<ol class="steps"><li><b>排好 token 顺序</b>　多类行为按时间合并，或按行为语义顺序拼接并插入分隔标识。后接非序列 token。历史共享 QKV 与 FFN，非序列位置各有独立参数。</li><li><b>沿因果方向读</b>　第 i 个历史位置只看自己和之前的历史。每个 NS 都能读完整历史以及排在自己之前的 NS 和自己，因此 NS 的排列顺序有意义。</li><li><b>逐层缩短查询</b>　本层只给尾部位置生成 Q，包括全部 NS 和一部分最近的 S。K/V 仍来自本层完整输入。仅保留这些查询的输出进入下一层。</li></ol>
+<div class="deriv"><b>统一输入</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:271.7px" viewBox="0 0 141.489 13.948" width="271.7" height="26.8" role="img" aria-label="X_\ell=[S_\ell\,;\,F_\ell],\qquad n_\ell=N_\ell+T"><use href="#reqn-39"/></svg></div></div>
+<p>分号表示沿位置轴堆叠。对 S 共享投影，对 F 的第 t 个位置使用其专属投影。</p></div>
+<div class="deriv"><b>尾部索引</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:355.2px" viewBox="0 0 184.979 13.948" width="355.2" height="26.8" role="img" aria-label="\mathcal Q_\ell=\&#123;n_\ell-n_&#123;\ell+1}+1,\ldots,n_\ell\},\quad n_&#123;\ell+1}\ge T"><use href="#reqn-40"/></svg></div></div>
+<p>掩码根据原始行号生成。压短后若直接从第 1 行生成三角掩码，可见范围就会出错。</p></div>
+<div class="deriv"><b>矩形因果注意力</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:368.8px" viewBox="0 0 192.093 29.715" width="368.8" height="57.1" role="img" aria-label="o_i=\sum_&#123;j\le i}\operatorname&#123;softmax}_&#123;j\le i}\!\left(q_i k_j^\top/\sqrt d\right)v_j,\quad i\in\mathcal Q_\ell"><use href="#reqn-41"/></svg></div></div>
+<p>本层注意力核心上界 O(nℓ nℓ₊₁ D)，残差和 FFN 也只对保留行更新。</p></div>
+<div class="worked"><h4>算例　矩形因果掩码如何确定起始行</h4><p>沿图中的 7 个行为与 3 个非序列位置计算。第 1 块只保留最后 7 行查询，原始位置从第 4 行开始，能读取的键数依次为 4 至 10。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:528.6px" viewBox="0 0 275.313 34.68" width="528.6" height="66.6" role="img" aria-label="C_1=\sum_&#123;i=4}^&#123;10}i=49,\qquad C_2=\sum_&#123;i=3}^&#123;7}i=25,\qquad C_3=3+4+5=12"><use href="#reqn-63"/></svg></div></div>
+<p>三块共 86 对，含 NS 内部配对。若直接对第一个 7 × 10 的分数矩阵做左上对齐的下三角掩码，只剩 28 对。这里需要按保留行的原始下标对齐。</p></div>
+<h4>为什么可以复用序列缓存？</h4>
+<p>S 在 NS 前面，因果掩码使 S 无法读取候选侧信息。同一请求中只要前缀一致，就能先计算各层历史 K/V，再处理不同候选的 NS。论文 OneTrans-S 为 6 层、D = 256、4 头，依次减少序列查询，文中给出的起止数为 1190 与 12。</p>
+<p class="evidence">论文表 2–3 按 batch 2048 统计。OneTrans-S 为 2.64 TFLOPs，去掉金字塔后为 8.08 TFLOPs，约 3.06 倍。这里比较的是训练计算量。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2510.26104#page=4" target="_blank" rel="noopener">[15] §3.3–3.5 · 式 11–14 ↗</a></div>
+</div></details>
+</div>
+<h3>HyFormer 与 MixFormer 的区别在一层之内</h3>
+<p>两者都交替做特征交叉和序列读取。区分它们的一个办法，是看本层开始时，哪组向量会变成查询。</p>
+<figure id="fig-9">
+{% include ranking-models/plate-09.html %}
+<figcaption><b>图 9</b>观察一次完整的块更新。左图播放、收藏分别读取，再和非序列特征一起混合。右图先让特征头交换切片，每头独立读历史，随后逐头融合。</figcaption>
+</figure>
+<p><strong>HyFormer</strong> 先由非序列特征和序列池化结果生成语义查询。每层 Query Decoding 分路读取，Query Boosting 让这些结果与非序列 token 交换信息。收藏信号可以通过本层混合，改变下一层的播放查询。<sup><a href="#ref-hy" aria-label="文献 16">[16]</a></sup></p>
+<p><strong>MixFormer</strong> 直接把非序列特征头当作查询载体。Query Mixer 先跨头混合，Cross Attention 让每头发出一条查询，Output Fusion 再在各头内加工结果。8 个头各查一次长度为 N 的历史，总计 8N 对。<sup><a href="#ref-mi" aria-label="文献 17">[17]</a></sup></p>
+<div class="notes">
+<details id="s14"><summary><strong>HyFormer</strong><span>分路查询如何与静态特征对齐</span></summary><div class="detail">
+<p class="hint">Query Decoding × Boosting · 2026</p>
+<ol class="steps"><li><b>初始化全局查询</b>　将用户、歌曲、上下文等非序列特征与序列均值拼接。多个独立轻量 FFN 生成不同初始查询，深层沿用更新后的查询。</li><li><b>Query Decoding</b>　每类序列有自己的查询与层专属 K/V。序列编码可选完整 Transformer、短序列读长序列，或逐事件 SwiGLU。</li><li><b>Query Boosting</b>　将各路解码结果和非序列 token 拼接，按子通道重排、逐位置 FFN，再加残差。下一层用更新后的查询继续读取，顶层接预测头。</li></ol>
+<div class="deriv"><b>初始化</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:328.9px" viewBox="0 0 171.283 16.412" width="328.9" height="31.5" role="img" aria-label="g=[\operatorname&#123;vec}(F)\Vert\operatorname&#123;Mean}(S)],\qquad q_j^0=f_j(g)"><use href="#reqn-42"/></svg></div></div>
+<p>以单序列为例。非序列矩阵 F 有 T 行，最初的查询有 M 行。</p></div>
+<div class="deriv"><b>逐路读取</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:246.9px" viewBox="0 0 128.6 16.549" width="246.9" height="31.8" role="img" aria-label="\widetilde Q_&#123;\ell,s}=\operatorname&#123;CA}(Q_&#123;\ell-1,s},K_&#123;\ell,s},V_&#123;\ell,s})"><use href="#reqn-43"/></svg></div></div>
+<p>s 为播放、收藏等序列类型。每个查询只读对应的行为源。</p></div>
+<div class="deriv"><b>共同增强</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:446.5px" viewBox="0 0 232.572 16.549" width="446.5" height="31.8" role="img" aria-label="U_\ell=[\widetilde Q_&#123;\ell,1};\cdots;\widetilde Q_&#123;\ell,m};F],\qquad B_\ell=U_\ell+F_&#123;\rm tok}(P(U_\ell))"><use href="#reqn-44"/></svg></div></div>
+<p>P 交换位置轴与子通道轴。Bℓ 表示增强后的整组 token，下一层按各路查询的布局取用。</p></div>
+<div class="worked"><h4>算例　分路查询如何与静态特征对齐</h4><p>播放和收藏分别有 512、128 个位置，各分配 2 个查询。再拼入 4 个非序列 token，取 D = 256。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:470.6px" viewBox="0 0 245.112 15.083" width="470.6" height="29.0" role="img" aria-label="C=2\cdot512+2\cdot128=1280,\quad U\in\mathbb R^&#123;8\times256},\quad D/8=32"><use href="#reqn-64"/></svg></div></div>
+<p>1280 只统计单头的分路解码。混合时每行拆 8 片，每片 32 维。下一层将解码查询按原分路取回，各自使用正确的历史掩码。</p></div>
+<h4>层内对齐需要检查什么？</h4>
+<p>单路拼接后有 M+T 行。若重排把通道等分成 M+T 份，就要求 D 能被该行数整除。多路时用各路查询数之和替代 M。设第 s 路有 Mₛ 个查询、Nₛ 个键，每层交叉读取约 O(D∑ₛMₛNₛ)。若另选全量序列编码，还需计入其自注意力成本。</p>
+<p class="evidence">论文表 2 中，分路建模的 AUC 为 0.6489，合并序列为 0.6485。移除初始查询的序列池化输入时为 0.6486。不同任务的序列语义和字段对齐程度会影响取舍。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2601.12681#page=3" target="_blank" rel="noopener">[16] §3.3–3.7 · 式 3–17 ↗</a></div>
+</div></details>
+<details id="s15"><summary><strong>MixFormer</strong><span>8 个头是否意味着每头都有 8 行查询</span></summary><div class="detail">
+<p class="hint">Query Mixer → Cross Attention → Output Fusion · 2026</p>
+<ol class="steps"><li><b>先混合查询</b>　将非序列 embedding 拼平、等分并独立投影成多个头。HeadMixing 交换各头切片，再用每头专有的 SwiGLU 生成 qᵢ。</li><li><b>按头查历史</b>　每层先在事件侧用独立 SwiGLU 做残差变换，再切分并投影出各头 K/V。查询已具有头结构，能直接与对应历史头匹配。</li><li><b>逐头融合</b>　加上查询残差后，每个头用自己的输出 SwiGLU 融合检索结果。下一层的 Query Mixer 继续交换不同头获得的序列证据。</li></ol>
+<div class="deriv"><b>Query Mixer</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:449.2px" viewBox="0 0 233.948 16.315" width="449.2" height="31.3" role="img" aria-label="P=X+\operatorname&#123;HeadMix}(\mathcal N(X)),\qquad q_i=p_i+F_i^Q(\mathcal N(p_i))"><use href="#reqn-45"/></svg></div></div>
+<p>HeadMix 将 J × d 变为 J × J × (d/J)，交换前两轴再还原形状。这里 d 为每个特征头的宽度。</p></div>
+<div class="deriv"><b>序列侧</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:470.7px" viewBox="0 0 245.16 16.881" width="470.7" height="32.4" role="img" aria-label="h_t=s_t+F_\ell^S(\mathcal N(s_t)),\qquad (k_&#123;it},v_&#123;it})=(h_t^&#123;(i)}W_i^K,h_t^&#123;(i)}W_i^V)"><use href="#reqn-46"/></svg></div></div>
+<p>每个事件在这里具有 Jd 维，h 的第 i 片与第 i 个查询对齐。</p></div>
+<div class="deriv"><b>读取与输出</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:495.2px" viewBox="0 0 257.912 21.918" width="495.2" height="42.1" role="img" aria-label="z_i=q_i+\operatorname&#123;softmax}\!\left(q_iK_i^\top/\sqrt d\right)V_i,\qquad o_i=z_i+F_i^O(\mathcal N(z_i))"><use href="#reqn-47"/></svg></div></div>
+<p>输出仍为 J × d。注意力只比较配对的头与历史，核心打分量级为 O(JNd)。</p></div>
+<div class="worked"><h4>算例　8 个头是否意味着每头都有 8 行查询</h4><p>设 J = 8、每头 d = 32，N = 4096。每个特征头拆成 8 片，每片 4 维。换位并变换后，每个头得到一条 32 维查询。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:511.5px" viewBox="0 0 266.419 13.948" width="511.5" height="26.8" role="img" aria-label="(1\times32)(32\times4096)\to(1\times4096),\qquad C=8\cdot4096=32\,768"><use href="#reqn-65"/></svg></div></div>
+<p>8 个头合起来共 32,768 个分数。若把 8 个特征头当作 8 行 token 再做一次 8 头注意力，会额外乘 8，查询语义也变了。</p></div>
+<h4>和 HyFormer 的层边界有什么差异？</h4>
+<p>HyFormer 明确生成单独的语义查询，解码后再拼入非序列 token 做 Boosting。MixFormer 将非序列头本身作为查询载体，在同一块内分出查询混合与输出融合。UI-MixFormer 进一步在 HeadMixing 后屏蔽从物品流入用户头的切片，以便按请求复用用户计算。</p>
+<p class="evidence">论文图 3 将 HeadMixing 替换为自注意力，未观察到明显收益。原文以 Query Mixer、Cross Attention、Output Fusion 命名，本文将 PureSeq 视为对主干的概括，不另设同名模块。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2602.14110#page=3" target="_blank" rel="noopener">[17] §3.3–3.4 · 图 1–3 ↗</a></div>
+</div></details>
+</div>
+<h3>HELIX 把可以共享的部分提前算完</h3>
+<p>同一批候选都能使用用户最近的播放记录，但「与这首候选歌相似的历史」会随候选改变。HELIX 将纯用户历史独立编码，候选相关历史留在候选侧。各候选只读共享缓存，更新自己的特征。<sup><a href="#ref-he" aria-label="文献 18">[18]</a></sup></p>
+<figure id="fig-10">
+{% include ranking-models/plate-10.html %}
+<figcaption><b>图 10</b>用户侧先按行为类型选取真实位置，再逐层缩短查询。1,851 → 512 → 256 → 128 是演算用的长度配置。右图示意三个候选共用一份缓存。</figcaption>
+</figure>
+<p>和 Perceiver 对照，HELIX 的压缩查询来自历史中的真实位置。和 OneTrans 对照，HELIX 将用户侧末层的键值存下来，供多个解码层反复读取。这样做是否省算，取决于同一份缓存能服务多少候选。</p>
+<div class="notes">
+<details id="s16"><summary><strong>HELIX</strong><span>最终缓存要占多少显存</span></summary><div class="detail">
+<p class="hint">三路输入与单向读取 · 2026</p>
+<ol class="steps"><li><b>三路分流</b>　用户、候选与上下文等生成 mix-tokens。纯用户历史 U-only 独立编码。依赖当前候选的相似序列 U×C 由候选侧 MixFormer 模块先读，再执行 MPTF。</li><li><b>压缩与缓存</b>　SeqFormer 首次按每种行为的预算 Gather 最近位置，随后 Truncate 保留缩短的前缀。每轮用这些真实位置作 Q，读本层全部有效 K/V。末块只构造门控 K/V 缓存。</li><li><b>多层只读</b>　候选侧 SeqFormer Decoder 反复用更新后的 mix-tokens 查询同一份缓存，每次读取后执行 Mixup 与逐位置 FFN（MPTF）。最终归一化、均值池化并接任务塔。</li></ol>
+<div class="deriv"><b>保留查询</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:485.7px" viewBox="0 0 252.971 13.948" width="485.7" height="26.8" role="img" aria-label="R_0=\operatorname&#123;Gather}(S_0;\&#123;k_s\}),\quad R_e=\operatorname&#123;Prefix}(S_e,N_&#123;e+1})\quad(e&gt;0)"><use href="#reqn-48"/></svg></div></div>
+<p>第 s 类历史取最近 kₛ 个有效位置。各序列先各自编码位置，再按来源组织，前缀方向由打包顺序决定。</p></div>
+<div class="deriv"><b>用户编码</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:548.7px" viewBox="0 0 285.805 16.189" width="548.7" height="31.1" role="img" aria-label="U_e=R_e+\operatorname&#123;Attn}(Q(R_e),K(S_e),\widetilde V(S_e)),\quad S_&#123;e+1}=U_e+F(\mathcal N(U_e))"><use href="#reqn-49"/></svg></div></div>
+<p>此式省略投影前归一化。原文还有 QK 归一化、分组查询注意力及门控值 Ṽ = V ⊙ σ(G)。</p></div>
+<div class="deriv"><b>缓存与解码</b>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:564.6px" viewBox="0 0 294.044 16.189" width="564.6" height="31.1" role="img" aria-label="\widehat Z_r=Z_r+\operatorname&#123;CA}_&#123;\rm cache}(\mathcal N(Z_r),K_u,\widetilde V_u),\quad Z_&#123;r+1}=\widehat Z_r+\operatorname&#123;MPTF}(\mathcal N(\widehat Z_r))"><use href="#reqn-50"/></svg></div></div>
+<p>每层只从候选侧生成新查询，用户 K/V 无需再次投影。缓存还保存有效位置掩码。</p></div>
+<div class="worked"><h4>算例　最终缓存要占多少显存</h4><p>设保留 128 个位置，K/V 各有 2 个头，头宽 32，每元素用 2 字节。门控已乘入 V。这里只计单请求最终的 K 和 V。</p>
+<div class="equation"><div class="eqscroll" tabindex="0"><svg class="math" style="--w:407.2px" viewBox="0 0 212.058 13.754" width="407.2" height="26.4" role="img" aria-label="2_&#123;\rm K,V}\times128\times2_&#123;\rm heads}\times32\times2_&#123;\rm bytes}=32\,768\ &#123;\rm bytes}"><use href="#reqn-66"/></svg></div></div>
+<p>缓存约 32 KiB。128 个候选各复制一份会变成 4 MiB。实际还要加掩码、对齐和运行时缓冲，静态补齐时按分配长度计算。</p></div>
+<h4>用 1851 → 512 → 256 → 128 算一次</h4>
+<p>三次压缩的单头配对数是 1851×512 + 512×256 + 256×128 = 1,111,552。最后只投影缓存的块不再做注意力。若有 C 个候选、T 个 mix-tokens、L 个解码块，读取纯用户缓存另需约 C×L×T×128 对。候选相关序列的开销另计。</p>
+<p class="evidence">公开论文给出非增的长度计划，图中数字用于演算。与 Perceiver 的可学习 latent 相比，HELIX 的压缩查询取自已有行为位置。表 3 中，末层缓存相对逐层缓存的 CTR、CVR ΔAUC 分别为 +0.01%、0.00%。</p>
+<div class="src"><a href="https://arxiv.org/pdf/2609.37183#page=6" target="_blank" rel="noopener">[18] §2.3–2.4、§4.1 · 图 3 ↗</a></div>
+</div></details>
+</div>
+<section id="request">
+<h2 id="cost"><i>04</i>候选有多少，压缩历史才划算？</h2>
+<p class="subtitle">Request-level cost　·　固定成本与边际成本</p>
+
+ <p class="req-intro">同一个用户的一次请求要给 C 首候选歌打分。将一次性编码和每个候选的读取分开，得到总配对数 <b>U + C × V</b>。候选越多，一次性编码分摊到每首歌的成本 U/C 越低。</p>
+ <div class="rqcontrols js"><label>历史长度 N<select id="reqn"><option value="1024">1,024</option><option value="1851">1,851</option><option value="2048">2,048</option><option value="4096" selected>4,096</option><option value="8192">8,192</option><option value="16384">16,384</option><option value="32768">32,768</option></select></label><label class="rqr">候选数 C <output id="reqC">128</output><input type="range" id="reqc" value="128" min="1" max="512" step="1" aria-label="每次请求的候选数"></label><div class="quick"><button data-set="1">1</button><button data-set="128">128</button><button data-set="256">256</button><button data-set="512">512</button></div></div>
+ <div class="rqvalues">历史长度 N = 4,096　候选数 C = 128</div>
+ <figure id="fig-11"><div class="plate p1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 335" role="img" aria-label="同一请求中，STCA 和 HELIX 的历史注意力配对数随候选数变化" class="r-panel arch"><title>同一请求中，STCA 和 HELIX 的历史注意力配对数随候选数变化</title><defs></defs><text x="70" y="24" text-anchor="start" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="600" fill="#425958" >配对数 / 百万</text><path d="M620 24 h28" stroke="#42639b" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="657" y="24" text-anchor="start" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="640" fill="#42639b" >STCA</text><path d="M743 24 h28" stroke="#087c72" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="780" y="24" text-anchor="start" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="640" fill="#087c72" >HELIX</text><path d="M80 273.0 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="273.0" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="0">0</text><text x="80.0" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >0</text><path d="M80 218.5 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="218.5" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="1">15</text><text x="277.5" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >128</text><path d="M80 164.0 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="164.0" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="2">30</text><text x="475.0" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >256</text><path d="M80 109.5 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="109.5" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="3">45</text><text x="672.5" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >384</text><path d="M80 55.0 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="55.0" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="4">60</text><text x="870.0" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >512</text><path d="M80 55 V273 H870" stroke="#96a9b9" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="475" y="318" text-anchor="middle" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="600" fill="#425958" >同一请求的候选数 C</text><path data-series="s" d="M80 273 L870 90.12834559999999" stroke="#42639b" stroke-width="3.2" stroke-linecap="round" fill="none"/><path data-series="h" d="M80 207.2804992 L870 161.5625856" stroke="#087c72" stroke-width="3.2" stroke-linecap="round" fill="none"/><g data-cross="yes" transform="translate(458.5416666666667 185.37399893333333)" opacity="1"><circle cx="0" cy="0" r="6.2" fill="#ffffff" stroke="#b45a1a" stroke-width="2.6"/><text x="0" y="-20" text-anchor="middle" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="650" fill="#b45a1a" data-cross-label="yes">C ≈ 245.3</text></g><g data-focus="yes" transform="translate(277.5 0)"><path d="M0 55 V273" stroke="#90a0b2" stroke-width="1.5" stroke-dasharray="4 4"/><circle data-spot="0" cx="0" cy="227.2820864" r="5.4" fill="#42639b" stroke="white" stroke-width="1.6"/><circle data-spot="1" cx="0" cy="195.85102080000001" r="5.4" fill="#087c72" stroke="white" stroke-width="1.6"/></g></svg></div><figcaption><b>图 11</b><span id="rqcap" aria-live="polite">C = 128 时，HELIX 比 STCA 多算 8,650,752 对。按这组假设，候选数从 246 起，HELIX 的配对数更少。</span></figcaption></figure>
+ <div class="scroll rqtable"><table><thead><tr><th>方法</th><th>共享一次 U</th><th>每候选 V</th><th>请求合计</th></tr></thead><tbody><tr data-model="0"><td><a href="#s12">STCA</a><small>一条查询，三次全读</small></td><td>0</td><td>98,304</td><td>12,582,912</td></tr><tr data-model="1"><td><a href="#s13">OneTrans</a><small>保留尾部，因果读取</small></td><td>16,715,264</td><td>311,296</td><td>56,561,152</td></tr><tr data-model="2"><td><a href="#s14">HyFormer</a><small>8 条语义查询</small></td><td>0</td><td>786,432</td><td>100,663,296</td></tr><tr data-model="3"><td><a href="#s15">MixFormer</a><small>每个头一条查询</small></td><td>0</td><td>98,304</td><td>12,582,912</td></tr><tr data-model="4"><td><a href="#s16">HELIX</a><small>先压缩，再读缓存</small></td><td>18,087,936</td><td>24,576</td><td>21,233,664</td></tr></tbody></table></div>
+ <p class="foot">单路历史，宽度 D = 256，查询头 H = 8，每头 32 维。STCA、HyFormer、MixFormer 和 OneTrans 各取 3 层。非序列位置 T = 8，HyFormer 的语义查询 M = 8。OneTrans 和 HELIX 按 N → 512 → 256 → 128 保留历史。HELIX 另有 3 层缓存解码。</p><p class="foot">只计涉及用户历史的有效 Q–K 分数，含所有查询头。忽略非序列内部注意力、候选相关序列、各类投影、FFN、路由与访存。假定请求内纯用户计算能完全共享。各模型的层数、参数量与表达能力没有对齐，结果不能推断延迟或效果。</p>
+ <details class="countwhy"><summary><strong>推导</strong><span>逐项复算五种架构的 U 与 V</span></summary><div class="detail"><ol class="steps"><li><b>STCA 与 MixFormer</b>　STCA 每层有一条候选查询，拆为 H 头。MixFormer 有 H 个特征头，每头一条查询。二者每个候选均产生 3HN 个分数，形成查询和更新特征的过程不同。</li><li><b>HyFormer</b>　示例选择逐事件 SwiGLU 编码和 8 条语义查询，每个候选产生 3HMN 个分数。若改用完整 Transformer 编码，用户侧还需加上序列自注意力。</li><li><b>OneTrans</b>　第 ℓ 层有 n 个输入历史位置，只保留尾部 r 行查询。每头用户侧读取数为 r(2n−r+1)/2，每候选另计 Tn。三层依次代入 (N,512)、(512,256)、(256,128)，再乘 H。</li><li><b>HELIX</b>　每轮保留的 r 行都可读本层 n 个有效键，每头一次性计算 nr 对。三轮后得到 128 个缓存位置。每个候选再做 3HT × 128 对读取。</li></ol>
+ <p>设每个候选直接读全历史需要 V₁ 对，读缓存需要 V₂ 对。若 V₁ &gt; V₂，只要 C &gt; U / (V₁ − V₂)，压缩后总配对数就会更少。表中按整首歌曲向上取首个严格满足不等式的候选数。</p></div></details>
+ 
+<p>把历史长度设为 4,096。按上面的示例配置，给 128 首歌打分时，直接读取的配对数更少。换成 256 首，压缩后的配对数已经更少。差别来自两条线的斜率。系统选型还要测量真实候选数分布、缓存带宽和尾延迟。</p>
+</section>
+<section id="refs"><h2>参考文献与出处</h2>
+<p>下列链接指向原论文或工程资料。各节单独定义记号，图中的尺寸和权重用于说明机制。消融结果沿用各篇论文的指标口径，仅适合在同一实验内比较。</p>
+<ol class="refs">
+<li id="ref-mc"><a href="https://fdechina.ai/cases/insights/ecom-taobao-shangou-scaling" target="_blank" rel="noopener">淘宝闪购 · 爆品团精排 Scaling Up 迭代实践</a> <time>2026</time><small>Task Tower 的多头交叉描述。转载案例，仅用来说明工程称谓。</small></li>
+<li id="ref-dh"><a href="https://arxiv.org/abs/2203.11014" target="_blank" rel="noopener">DHEN: A Deep and Hierarchical Ensemble Network for Large-Scale Click-Through Rate Prediction</a> <time>2022</time><small>多类交互模块的并行组合，作为多分支设计的对照。</small></li>
+<li id="ref-rk"><a href="https://arxiv.org/abs/2507.15551" target="_blank" rel="noopener">RankMixer: Scaling Up Ranking Models in Industrial Recommenders</a> <time>2025</time><small>§3.2–3.4，式 (1)–(6)，表 2。</small></li>
+<li id="ref-tl"><a href="https://arxiv.org/abs/2602.06563" target="_blank" rel="noopener">TokenMixer-Large: Scaling Up Large Ranking Models in Industrial Recommenders</a> <time>2026</time><small>§3.2–3.4，图 1–2，式 (9)–(21)，表 5–6，附录 A.7。</small></li>
+<li id="ref-ml"><a href="https://arxiv.org/abs/2105.01601" target="_blank" rel="noopener">MLP-Mixer: An all-MLP Architecture for Vision</a> <time>2021</time><small>§2，式 (1)–(2)。用于辨析原始视觉架构。</small></li>
+<li id="ref-ar"><a href="https://arxiv.org/abs/2603.15031" target="_blank" rel="noopener">Attention Residuals</a> <time>2026</time><small>§3.1–3.2，式 (2)–(5)。原始语言模型方法。</small></li>
+<li id="ref-dr"><a href="https://arxiv.org/abs/2606.07980" target="_blank" rel="noopener">DeRes: Decoupling Residual Stability and Adaptivity for Scalable CTR Prediction</a> <time>2026</time><small>推荐场景的相关工作，独立的双路径残差方案。</small></li>
+<li id="ref-un"><a href="https://arxiv.org/abs/2604.00590" target="_blank" rel="noopener">UniMixer: A Unified Architecture for Scaling Laws in Recommendation Systems</a> <time>2026</time><small>§4.3–4.5，图 3，式 (10)–(21)，表 3。</small></li>
+<li id="ref-tr"><a href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener">Attention Is All You Need</a> <time>2017</time><small>§3.1–3.3，式 (1)–(2)。</small></li>
+<li id="ref-sw"><a href="https://arxiv.org/abs/2004.05150" target="_blank" rel="noopener">Longformer: The Long-Document Transformer</a> <time>2020</time><small>§3，图 2。原文包含双向窗口、膨胀窗口及全局位置。</small></li>
+<li id="ref-mb"><a href="https://arxiv.org/abs/2502.13189" target="_blank" rel="noopener">MoBA: Mixture of Block Attention for Long-Context LLMs</a> <time>2025</time><small>§2.2–2.3，式 (3)–(6)，因果约束与块路由。</small></li>
+<li id="ref-li"><a href="https://arxiv.org/abs/2006.16236" target="_blank" rel="noopener">Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention</a> <time>2020</time><small>§3.2–3.4，正值核映射、前缀状态和递推读写。</small></li>
+<li id="ref-pe"><a href="https://proceedings.mlr.press/v139/jaegle21a/jaegle21a.pdf" target="_blank" rel="noopener">Perceiver: General Perception with Iterative Attention</a> <time>2021</time><small>§2，图 1。学习潜变量与迭代读取。</small></li>
+<li id="ref-st"><a href="https://arxiv.org/abs/2511.06077" target="_blank" rel="noopener">Make It Long, Keep It Fast: End-to-End 10K Long User Behavior Sequence Modeling for Billion-Scale Douyin Recommendation</a> <time>2025</time><small>§3.1–3.3，式 (1)–(11)，表 2。</small></li>
+<li id="ref-on"><a href="https://arxiv.org/abs/2510.26104" target="_blank" rel="noopener">OneTrans: Unified Feature Interaction and Sequence Modeling with One Transformer in Industrial Recommender</a> <time>2025</time><small>§3.2–3.5，式 (10)–(14)，§4.1.4，表 2–3。</small></li>
+<li id="ref-hy"><a href="https://arxiv.org/abs/2601.12681" target="_blank" rel="noopener">HyFormer: Revisiting the Roles of Sequence Modeling and Feature Interaction in CTR Prediction</a> <time>2026</time><small>§3.3–3.7，式 (3)–(17)，图 2，表 2。</small></li>
+<li id="ref-mi"><a href="https://arxiv.org/abs/2602.14110" target="_blank" rel="noopener">MixFormer: Co-Scaling Up Dense and Sequence in Industrial Recommenders</a> <time>2026</time><small>§3.2–3.4，式 (1)–(10)，图 1–3。</small></li>
+<li id="ref-he"><a href="https://arxiv.org/abs/2609.37183" target="_blank" rel="noopener">HELIX: Purified and Unified – Rethinking Feature Interaction and Sequence Modeling for Large-Scale Recommendation</a> <time>2026</time><small>§2.1–2.4、§4.1–4.3，式 (7)–(19)，表 3。</small></li>
+</ol></section>
+<dialog id="rk-view" aria-label="查看插图"><div class="vtools"><span></span><button type="button" data-zoom>放大</button><button type="button" data-save>下载 SVG</button><button type="button" data-close>关闭</button></div><div class="zoomstage"></div><p class="va"></p></dialog>
+</div>
+<script src="/assets/notes/ranking-models/reader.js" defer></script>

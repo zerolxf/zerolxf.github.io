@@ -1,0 +1,157 @@
+(() => {
+'use strict';
+const root=document.getElementById('rk');
+if(!root)return;
+const $=(s,p=root)=>p.querySelector(s), all=(s,p=root)=>Array.from(p.querySelectorAll(s));
+const viewer=$('#rk-view'), stage=$('.zoomstage'), zoom=$('[data-zoom]');
+let original, filename, math, focusSource;
+function openFigure(svg,tag,label,isMath=false){
+ if(!viewer.showModal)return;
+ math=isMath;original=svg;focusSource=document.activeElement;
+ filename='ranking-'+tag.replace('图 ','fig-').replace('公式 ','equation-').replace(' · ','-').toLowerCase()+'.svg';
+ $('.vtools span').textContent=tag;
+ $('.va').textContent=label;
+ zoom.textContent=isMath?'复制 TeX':'放大';
+ let clone=svg.cloneNode(true);
+ clone.removeAttribute('tabindex');clone.setAttribute('role','img');
+ all('marker',clone).forEach(marker=>{marker.id='large-'+marker.id});
+ all('[marker-end]',clone).forEach(line=>line.setAttribute('marker-end',line.getAttribute('marker-end').replace('url(#','url(#large-')));
+ const box=clone.viewBox.baseVal;
+ clone.style.setProperty('--ratio',box.width/box.height);
+ clone.style.setProperty('--zoomed',Math.max(700,box.width*1.8)+'px');
+ if(math){clone.style.setProperty('--w',Math.max(420,box.width*3.4)+'px')}
+ stage.replaceChildren(clone); viewer.showModal();stage.scrollTo(0,0);
+}
+all('figure').forEach((fig,i)=>{
+ const panels=all('.r-panel',fig);
+ panels.forEach((svg,j)=>{
+  const tag='图 '+(i+1)+(panels.length===1?'':' · '+String.fromCharCode(97+j));
+  svg.tabIndex=0;svg.setAttribute('role','button');
+  svg.setAttribute('aria-label','放大'+tag+'，'+$('title',svg).textContent);
+  const show=()=>openFigure(svg,tag,$('title',svg).textContent);
+  svg.addEventListener('click',show);
+  svg.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show()}});
+ });
+});
+all('.equation').forEach((box,j)=>{
+ const m=$('.math',box), a=$('.eqscroll',box), no=$('.enum',box);
+ const show=()=>openFigure(m,'公式 '+(no?no.textContent.slice(1,-1):'S'+(j+1)),m.getAttribute('aria-label'),true);
+ a.title='查看公式并复制 LaTeX';a.setAttribute('role','button');a.setAttribute('aria-label','查看公式并复制 LaTeX，'+m.getAttribute('aria-label'));
+ a.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show()}});
+ a.addEventListener('click',show);
+});
+$('[data-close]').onclick=()=>viewer.close();
+viewer.addEventListener('close',()=>{stage.replaceChildren();if(focusSource)focusSource.focus({preventScroll:true})});
+viewer.addEventListener('click',e=>{
+ if(e.target!==viewer)return;
+ const b=viewer.getBoundingClientRect();
+ if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)viewer.close();
+});
+zoom.onclick=async()=>{
+ if(math){
+  try{await navigator.clipboard.writeText($('.va').textContent);zoom.textContent='已复制'}
+  catch{const range=document.createRange();range.selectNodeContents($('.va'));window.getSelection().removeAllRanges();window.getSelection().addRange(range);zoom.textContent='已选中'}
+  return;
+ }
+ const on=stage.firstElementChild.classList.toggle('plus');
+ zoom.textContent=on?'适应窗口':'放大';stage.scrollTo(0,0);
+};
+$('[data-save]').onclick=()=>{
+ const copy=original.cloneNode(true),view=copy.viewBox.baseVal;
+ copy.setAttribute('role','img');copy.removeAttribute('tabindex');copy.removeAttribute('style');copy.removeAttribute('class');
+ copy.setAttribute('aria-label',$('.va').textContent);
+ copy.setAttribute('width',Math.round(2*view.width));copy.setAttribute('height',Math.round(2*view.height));
+ if(math){
+  copy.setAttribute('fill','#1d3536');copy.setAttribute('stroke','none');
+  const group=document.getElementById($('use',copy).getAttribute('href').slice(1)).cloneNode(true);
+  const ids=new Set(all('use',group).map(el=>el.getAttribute('href').slice(1)));
+  const defs=document.createElementNS('http://www.w3.org/2000/svg','defs');
+  ids.forEach(id=>defs.appendChild(document.getElementById(id).cloneNode(true)));defs.appendChild(group);copy.prepend(defs);
+ }else{
+  copy.setAttribute('fill','none');copy.setAttribute('stroke','none');
+  const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','#fbfaf6');copy.prepend(bg);
+ }
+ const data=new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml;charset=utf-8'});
+ const link=document.createElement('a');link.href=URL.createObjectURL(data);link.download=filename;
+ viewer.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+function reveal(){
+ const anchor=document.getElementById(location.hash.slice(1));
+ if(!anchor||!root.contains(anchor))return;
+ const details=anchor.closest('details');
+ if(details&&!details.open){details.open=true;requestAnimationFrame(()=>anchor.scrollIntoView())}
+}
+addEventListener('hashchange',reveal);reveal();
+all('a[href^="#s"]').forEach(link=>link.addEventListener('click',()=>{
+ const dest=document.getElementById(link.hash.slice(1));if(dest&&dest.matches('details'))dest.open=true;
+}));
+
+function recalc(){
+ const [n,w,B,k,M]=all('.sliders select').map(x=>Number(x.value)),m=n/B;
+ let pairs=0;for(let j=0;j<m;j++)pairs+=B*B*Math.min(k,j)+B*(B+1)/2;
+ const vals=[n*n,n*(n+1)/2,n*w-w*(w-1)/2,pairs,M*n+M*M,n];
+ all('#labrows .labrow').forEach((row,j)=>{
+  let pct=vals[j]*100/vals[0];$('output',row).textContent=vals[j].toLocaleString('en-US');$('.labbar i',row).style.width=pct+'%';$('.pct',row).textContent=pct.toFixed(3)+'%';
+ });
+ $('#route').textContent=(B*m*(m-1)/2).toLocaleString('en-US');
+ $('#routedetail').textContent='共 '+m+' 块。每个查询对已结束的块逐一打分，再选至多 '+Math.min(m-1,k)+' 块。';
+ $('#labvalues').textContent='N = '+n+'　W = '+w+'　B = '+B+'　k = '+k+'　M = '+M;
+}
+all('.sliders select').forEach(sel=>sel.onchange=recalc);recalc();
+function requestCounts(n,c){
+ const ua=8*(512*(2*n-511)/2+256*(1024-255)/2+128*(512-127)/2);
+ const uh=8*(512*n+256*512+128*256);
+ const stats=[[0,24*n],[ua,64*(n+768)],[0,192*n],[0,24*n],[uh,24576]];
+ const totals=stats.map(([u,v])=>u+c*v);
+ const diff=totals[4]-totals[0],saving=stats[0][1]-stats[4][1];
+ const threshold=saving>0?Math.floor(uh/saving)+1:null;
+ return {stats,totals,diff,threshold};
+}
+const narrowChart=window.matchMedia('(max-width:620px)');
+function refreshRequest(){
+ const n=Number($('#reqn').value), c=Number($('#reqc').value), fmt=x=>x.toLocaleString('en-US');
+ const {stats,totals,diff,threshold}=requestCounts(n,c);
+ $('#reqC').textContent=String(c);
+ $('.rqvalues').textContent='历史长度 N = '+fmt(n)+'　候选数 C = '+c;
+ all('[data-set]').forEach(x=>x.setAttribute('aria-pressed',String(+x.dataset.set===c)));
+ all('[data-model]').forEach((r,i)=>{
+  const vs=[...stats[i],totals[i]];vs.forEach((v,j)=>r.cells[j+1].textContent=fmt(v))
+ });
+ let txt='C = '+c+' 时，'+(diff?'HELIX 比 STCA '+(diff>0?'多':'少')+'算 '+fmt(Math.abs(diff))+' 对。':'两者配对数相同。');
+ $('#rqcap').textContent=txt+(threshold?'按这组假设，候选数从 '+threshold+' 起，HELIX 的配对数更少。':'两者每增加一个候选所需的配对数相同，压缩成本无法通过增加候选数摊平。');
+ const [a,b]=stats[4],k=stats[0][1],maxV=Math.max(512*k,a+512*b);
+ const step=[2,4,5,8,10,15,20,25,30,50,75,100,120,150,200].find(v=>4e6*v>=maxV*1.03);
+ const small=narrowChart.matches, top=small?93:55, bottom=small?424:273, X=t=>80+t*790/512,Y=v=>bottom-(bottom-top)*v/(4e6*step),pos=(x,y)=>'translate('+x+' '+y+')';
+ const scope=$('#request .arch');
+ scope.setAttribute('viewBox',small?'-16 0 936 550':'0 0 920 335');
+ const lines=all(':scope > path:not([data-series])',scope), texts=all(':scope > text',scope);
+ const move=(el,x,y)=>{el.setAttribute('x',x);el.setAttribute('y',y)};
+ for(const el of all('text',scope))el.setAttribute('font-size',small?28:15);
+ move(texts[0],small?30:70,small?38:24);
+ [small?540:620,small?727:743].forEach((x,i)=>{
+  lines[i].setAttribute('d','M'+x+' '+(small?38:24)+' h28');move(texts[i+1],x+37,small?38:24);
+ });
+ for(let i=0;i<5;i++){
+  const y=bottom-i*(bottom-top)/4;lines[2+i].setAttribute('d','M80 '+y+' H870');
+  move(texts[3+2*i],63,y);move(texts[4+2*i],X(i*128),bottom+(small?37:19));
+ }
+ lines[7].setAttribute('d','M80 '+top+' V'+bottom+' H870');
+ move(texts[texts.length-1],475,small?515:318);
+ $('[data-focus] path',scope).setAttribute('d','M0 '+top+' V'+bottom);
+ $('[data-cross-label]',scope).setAttribute('y',small?-35:-20);
+ $('title',scope).textContent='STCA 与 HELIX 配对数 · N = '+n+'，C = '+c;
+ all('[data-grid]',scope).forEach((x,i)=>x.textContent=String(i*step));
+ $('[data-series=s]',scope).setAttribute('d','M80 '+bottom+' L870 '+Y(512*k));
+ $('[data-series=h]',scope).setAttribute('d','M80 '+Y(a)+' L870 '+Y(a+512*b));
+ const p=k>b?a/(k-b):0, cross=$('[data-cross]',scope);
+ cross.setAttribute('opacity',p>0&&p<=512?'1':'0');cross.setAttribute('transform',pos(X(p),Y(p*k)));
+ $('[data-cross-label]',scope).textContent='C ≈ '+p.toFixed(1);
+ $('[data-focus]',scope).setAttribute('transform',pos(X(c),0));
+ all('[data-spot]',scope).forEach((x,i)=>x.setAttribute('cy',Y(i===0?totals[0]:totals[4])));
+}
+if(narrowChart.addEventListener)narrowChart.addEventListener('change',refreshRequest);
+$('#reqn').onchange=refreshRequest; $('#reqc').oninput=refreshRequest;
+all('[data-set]').forEach(x=>x.onclick=()=>{$('#reqc').value=x.dataset.set;refreshRequest()});
+refreshRequest();
+})();
