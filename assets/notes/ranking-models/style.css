@@ -299,8 +299,8 @@
 #rk #rk-sections::backdrop{background:rgb(16 29 28 / .44)}
 @media screen and (min-width:1024px){
  #content.wrap:has(#rk){width:min(1040px,94%)}
- .note:has(#rk){--idx-gap:clamp(40px,calc(100vw - 990px),72px);--idx-width:220px;position:relative;margin-inline:0 auto;max-width:none;width:calc(100% - var(--idx-width) - var(--idx-gap))}
- #rk .idx-dock{position:absolute;left:calc(100% + var(--idx-gap));top:38px;bottom:0;width:var(--idx-width);margin:0}
+ .note:has(#rk){--idx-gap:clamp(40px,calc(100vw - 990px),72px);--idx-width:220px;position:relative;margin-inline:auto 0;max-width:none;width:calc(100% - var(--idx-width) - var(--idx-gap))}
+ #rk .idx-dock{position:absolute;right:calc(100% + var(--idx-gap));top:38px;bottom:0;width:var(--idx-width);margin:0}
  #rk .idx-slot{position:sticky;top:26px}
  #rk .idx-nav{display:flex;flex-direction:column;max-height:calc(100vh - 52px);max-height:calc(100dvh - 52px)}
  #rk .idx-title{flex:none;padding-bottom:3px}
