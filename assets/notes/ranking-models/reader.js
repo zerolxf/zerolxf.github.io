@@ -18,14 +18,16 @@ function openFigure(svg,tag,label,isMath=false){
  all('[marker-end]',clone).forEach(line=>line.setAttribute('marker-end',line.getAttribute('marker-end').replace('url(#','url(#large-')));
  const box=clone.viewBox.baseVal;
  clone.style.setProperty('--ratio',box.width/box.height);
- clone.style.setProperty('--zoomed',Math.max(700,box.width*1.8)+'px');
+ const compact=window.matchMedia('(max-width:620px)').matches;
+ clone.style.setProperty('--zoomed',(compact?Math.max(box.width,Math.min(580,box.width*1.35)):Math.max(700,box.width*1.8))+'px');
+ if(!math&&compact&&box.width>300){clone.classList.add('plus');zoom.textContent='全图'}
  if(math){clone.style.setProperty('--w',Math.max(420,box.width*3.4)+'px')}
  stage.replaceChildren(clone); viewer.showModal();stage.scrollTo(0,0);
 }
 all('figure').forEach((fig,i)=>{
  const panels=all('.r-panel',fig);
  panels.forEach((svg,j)=>{
-  const tag='图 '+(i+1)+(panels.length===1?'':' · '+String.fromCharCode(97+j));
+  const tag=(fig.dataset.fig||'图 '+(i+1))+(panels.length===1?'':' · '+String.fromCharCode(97+j));
   svg.tabIndex=0;svg.setAttribute('role','button');
   svg.setAttribute('aria-label','放大'+tag+'，'+$('title',svg).textContent);
   const show=()=>openFigure(svg,tag,$('title',svg).textContent);
@@ -54,7 +56,7 @@ zoom.onclick=async()=>{
   return;
  }
  const on=stage.firstElementChild.classList.toggle('plus');
- zoom.textContent=on?'适应窗口':'放大';stage.scrollTo(0,0);
+ zoom.textContent=on?'全图':'放大';stage.scrollTo(0,0);
 };
 $('[data-save]').onclick=()=>{
  const copy=original.cloneNode(true),view=copy.viewBox.baseVal;
@@ -118,8 +120,8 @@ function refreshRequest(){
  all('[data-model]').forEach((r,i)=>{
   const vs=[...stats[i],totals[i]];vs.forEach((v,j)=>r.cells[j+1].textContent=fmt(v))
  });
- let txt='C = '+c+' 时，'+(diff?'HELIX 比 STCA '+(diff>0?'多':'少')+'算 '+fmt(Math.abs(diff))+' 对。':'两者配对数相同。');
- $('#rqcap').textContent=txt+(threshold?'按这组假设，候选数从 '+threshold+' 起，HELIX 的配对数更少。':'两者每增加一个候选所需的配对数相同，压缩成本无法通过增加候选数摊平。');
+ let txt='C = '+c+' 时，'+(diff?'HELIX 比 STCA '+(diff>0?'多':'少')+' '+fmt(Math.abs(diff))+' 对。':'两者配对数相同。');
+ $('#rqcap').textContent=txt+(threshold?'按当前配置，候选数从 '+threshold+' 起，HELIX 的配对数更少。':'两者每增加一个候选所需的配对数相同，压缩成本无法通过增加候选数摊平。');
  const [a,b]=stats[4],k=stats[0][1],maxV=Math.max(512*k,a+512*b);
  const step=[2,4,5,8,10,15,20,25,30,50,75,100,120,150,200].find(v=>4e6*v>=maxV*1.03);
  const small=narrowChart.matches, top=small?93:55, bottom=small?424:273, X=t=>80+t*790/512,Y=v=>bottom-(bottom-top)*v/(4e6*step),pos=(x,y)=>'translate('+x+' '+y+')';
