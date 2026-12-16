@@ -3,6 +3,105 @@
 const root=document.getElementById('rk');
 if(!root)return;
 const $=(s,p=root)=>p.querySelector(s), all=(s,p=root)=>Array.from(p.querySelectorAll(s));
+// A single outline serves both the paper margin and the compact reader.
+function installContents(){
+ const dock=$('.idx-dock'), nav=$('#rk-index'), sheet=$('#rk-sections');
+ if(!dock||!nav||!sheet||typeof sheet.showModal!=='function')return;
+ const trigger=$('.idx-trigger'), locationText=$('.idx-loc'), slot=$('.idx-slot');
+ const list=$('.idx-body',nav), indices=all('a[href^="#"]',list).map(link=>({
+  link, group:link.closest('.idx-group'), target:document.getElementById(link.hash.slice(1))
+ })).filter(item=>item.target);
+ const narrow=matchMedia('(max-width:1023px)');
+ const summary=locationText.textContent;
+ let positions=[],active=null, end=1, frame=0;
+ function keepInView(center=false){
+  if(!active){list.scrollTop=0;return}
+  if(narrow.matches&&!sheet.open)return;
+  const rect=active.link.getBoundingClientRect(), view=list.getBoundingClientRect();
+  if(rect.top<view.top||rect.bottom>view.bottom){
+   const pad=Math.min(60,view.height*.22);
+   list.scrollTop+=center?(rect.top+rect.bottom-view.top-view.bottom)*.5:
+    rect.top<view.top?rect.top-view.top-pad:rect.bottom-view.bottom+pad;
+  }
+ }
+ function select(entry){
+  if(active===entry)return;
+  if(active){
+   active.link.removeAttribute('aria-current');
+   if(active.group)active.group.classList.remove('is-here');
+  }
+  active=entry;
+  if(active){
+   active.link.setAttribute('aria-current','location');
+   if(active.group)active.group.classList.add('is-here');
+  }
+  locationText.textContent=active?active.link.textContent.trim():summary;
+  keepInView();
+ }
+ function track(){
+  frame=0;
+  const y=Math.max(0,window.scrollY), line=y+(narrow.matches?98:76);
+  let lo=0, hi=positions.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(positions[mid]<=line)lo=mid+1;else hi=mid}
+  select(indices[lo-1]||null);
+  if(narrow.matches)dock.style.setProperty('--idx-progress',Math.min(1,y/end).toFixed(4));
+ }
+ function schedule(){if(!frame)frame=requestAnimationFrame(track)}
+ function measure(){
+  const y=window.scrollY;
+  positions=indices.map(({target})=>target.getBoundingClientRect().top+y);
+  end=Math.max(1,document.documentElement.scrollHeight-innerHeight);
+  schedule();
+ }
+ function resetButton(){trigger.setAttribute('aria-expanded','false')}
+ function closeMenu(){if(sheet.open)sheet.close();resetButton()}
+ function relayout(){
+  closeMenu();
+  (narrow.matches?sheet:slot).appendChild(nav);
+  dock.classList.add('is-ready');
+  measure();keepInView(true);
+ }
+ trigger.addEventListener('click',()=>{
+  if(sheet.open||!narrow.matches)return;
+  sheet.showModal();
+  trigger.setAttribute('aria-expanded','true');
+  keepInView(true);
+ });
+ $('.idx-dismiss',nav).addEventListener('click',closeMenu);
+ sheet.addEventListener('close',resetButton);
+ sheet.addEventListener('click',e=>{
+  if(e.target!==sheet)return;
+  const rect=sheet.getBoundingClientRect();
+  if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closeMenu();
+ });
+ nav.addEventListener('click',event=>{
+  const a=event.target.closest('a[href^="#"]');
+  if(!a||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+  const target=document.getElementById(a.hash.slice(1));
+  if(!target)return;
+  closeMenu();
+  if(target.tagName==='DETAILS')target.open=true;
+  if(target!==document.getElementById('content')){
+   // Move keyboard focus to the requested section without a second scroll.
+   if(!target.hasAttribute('tabindex'))target.setAttribute('tabindex','-1');
+   target.focus({preventScroll:true});
+  }
+  measure();
+ });
+ if(narrow.addEventListener)narrow.addEventListener('change',relayout);
+ else narrow.addListener(relayout);
+ window.addEventListener('scroll',schedule,{passive:true});
+ window.addEventListener('resize',measure);
+ window.addEventListener('hashchange',measure);
+ window.addEventListener('pageshow',measure);
+ root.addEventListener('toggle',measure,true);
+ if(window.ResizeObserver)new ResizeObserver(measure).observe(root);
+ if(document.fonts)document.fonts.ready.then(measure);
+ relayout();
+}
+installContents();
+
+
 const viewer=$('#rk-view'), stage=$('.zoomstage'), zoom=$('[data-zoom]');
 let original, filename, math, focusSource;
 function openFigure(svg,tag,label,isMath=false){

@@ -7,7 +7,7 @@ permalink: /notes/ranking-models/
 description: "从多路特征交叉到长序列联合建模，通过 16 张完整结构图分析特征混合、历史读取与多候选复用。"
 keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, 长序列, LRM, Dense Scaling, Sequence Scaling, MMCN, RankMixer, TokenMixer, MLP-Mixer, TokenMixer-Large, RecLoss, AttnRes4Rec, Attention Residuals, UniMixer, UniMixing-Lite, Sparse-Pertoken MoE, Transformer, Sparse Attention, MoBA, Linear Attention, Perceiver, STCA, Target Attention, OneTrans, HyFormer, MixFormer, HELIX]
 ---
-<link rel="stylesheet" href="/assets/notes/ranking-models/style.css?v=20261216-4">
+<link rel="stylesheet" href="/assets/notes/ranking-models/style.css?v=20261216-5">
 <div id="rk" lang="zh-CN">
 {% include ranking-models/outlines-1.html %}
 {% include ranking-models/outlines-2.html %}
@@ -15,13 +15,61 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 {% include ranking-models/math-1.html %}
 {% include ranking-models/math-2.html %}
 {% include ranking-models/math-3.html %}
-<p>给定用户、候选物品、上下文和请求前的行为序列，排序模型估计当前曝光下的点击概率 ŷ。沿输入到预测的路径，可以比较<b>特征交互的范围、查询的来源和可共享的中间表示</b>。</p>
-<nav class="toc" aria-label="文章目录">
-<div><a href="#dense"><i>1</i>特征交叉</a><span><a href="#arch-01">MMCN</a><a href="#arch-02">TokenMixer</a><a href="#arch-03">MLP-Mixer</a><a href="#arch-04">AttnRes</a><a href="#arch-05">UniMixer</a><a href="#arch-06">Sparse MoE</a></span></div>
-<div><a href="#sequence"><i>2</i>长序列建模</a><span><a href="#arch-07">Transformer</a><a href="#arch-08">滑窗</a><a href="#arch-09">MoBA</a><a href="#arch-10">Linear Attention</a><a href="#arch-11">Perceiver</a><a href="#arch-12">STCA</a></span></div>
-<div><a href="#joint"><i>3</i>联合建模</a><span><a href="#arch-13">OneTrans</a><a href="#arch-14">HyFormer</a><a href="#arch-15">MixFormer</a><a href="#arch-16">HELIX</a></span></div>
-<div><a href="#request"><i>4</i>计算成本</a><span><a href="#request">请求级配对数</a><a href="#lab">单头计算量</a><a href="#refs">参考文献</a></span></div>
+<div class="idx-dock">
+<div class="idx-bar">
+<button type="button" class="idx-trigger" aria-haspopup="dialog" aria-controls="rk-sections" aria-expanded="false"><svg class="idx-list" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4"/></svg><span>目录</span><span class="idx-loc">4 章 · 16 种结构</span><svg class="idx-more" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+<a class="idx-up" href="#content" title="回到文章开头" aria-label="回到文章开头"><svg class="idx-top" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l7-7 7 7M12 5v15"/></svg></a>
+</div>
+<div class="idx-slot">
+<nav class="idx-nav" aria-label="文章目录" id="rk-index">
+<div class="idx-title"><strong>文章目录</strong><a class="idx-up" href="#content" title="回到文章开头" aria-label="回到文章开头"><svg class="idx-top" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l7-7 7 7M12 5v15"/></svg></a><button type="button" class="idx-dismiss" aria-label="关闭目录"><svg class="idx-close" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button></div>
+<div class="idx-body">
+<div class="idx-group">
+<a href="#dense" class="idx-chapter"><span>1</span> 特征交叉与稠密主干</a>
+<div class="idx-items">
+<a href="#arch-01" class="idx-model"><span>1.1</span> MMCN</a>
+<a href="#arch-02" class="idx-model"><span>1.2</span> TokenMixer</a>
+<a href="#arch-03" class="idx-model"><span>1.3</span> MLP-Mixer</a>
+<a href="#arch-04" class="idx-model"><span>1.4</span> AttnRes4Rec</a>
+<a href="#arch-05" class="idx-model"><span>1.5</span> UniMixer</a>
+<a href="#arch-06" class="idx-model"><span>1.6</span> Sparse MoE</a>
+</div>
+</div>
+<div class="idx-group">
+<a href="#sequence" class="idx-chapter"><span>2</span> 长序列建模</a>
+<div class="idx-items">
+<a href="#arch-07" class="idx-model"><span>2.1</span> Transformer</a>
+<a href="#arch-08" class="idx-model"><span>2.2</span> 滑窗注意力</a>
+<a href="#arch-09" class="idx-model"><span>2.3</span> MoBA</a>
+<a href="#arch-10" class="idx-model"><span>2.4</span> Linear Attention</a>
+<a href="#arch-11" class="idx-model"><span>2.5</span> Perceiver</a>
+<a href="#arch-12" class="idx-model"><span>2.6</span> STCA</a>
+<a href="#lab" class="idx-extra"><span>∑</span> 单头计算量</a>
+</div>
+</div>
+<div class="idx-group">
+<a href="#joint" class="idx-chapter"><span>3</span> 特征与序列联合建模</a>
+<div class="idx-items">
+<a href="#arch-13" class="idx-model"><span>3.1</span> OneTrans</a>
+<a href="#arch-14" class="idx-model"><span>3.2</span> HyFormer</a>
+<a href="#arch-15" class="idx-model"><span>3.3</span> MixFormer</a>
+<a href="#arch-16" class="idx-model"><span>3.4</span> HELIX</a>
+</div>
+</div>
+<div class="idx-group">
+<a href="#request" class="idx-chapter"><span>4</span> 多候选请求的计算成本</a>
+<div class="idx-items">
+<a href="#cost-table" class="idx-extra"><span>∑</span> 配对数对照</a>
+<a href="#cost-proof" class="idx-extra"><span>∑</span> 计算量推导</a>
+</div>
+</div>
+<a href="#refs" class="idx-ref"><span></span> 参考文献与出处</a>
+</div>
 </nav>
+</div>
+<dialog id="rk-sections" aria-label="文章目录"></dialog>
+</div>
+<p>给定用户、候选物品、上下文和请求前的行为序列，排序模型估计当前曝光下的点击概率 ŷ。沿输入到预测的路径，可以比较<b>特征交互的范围、查询的来源和可共享的中间表示</b>。</p>
 <p class="guidance">图中尺寸为算例。插图支持放大和导出 SVG，公式可复制 LaTeX。展开各节末尾的推导与算例可查看算子细节和出处。</p>
 <h2 id="dense"><i>1</i>特征交叉与稠密主干</h2>
 <p class="subtitle">Dense Scaling</p>
@@ -613,9 +661,9 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
  <div class="rqcontrols js"><label>历史长度 N<select id="reqn"><option value="1024">1,024</option><option value="1851">1,851</option><option value="2048">2,048</option><option value="4096" selected>4,096</option><option value="8192">8,192</option><option value="16384">16,384</option><option value="32768">32,768</option></select></label><label class="rqr">候选数 C <output id="reqC">128</output><input type="range" id="reqc" value="128" min="1" max="512" step="1" aria-label="每次请求的候选数"></label><div class="quick"><button data-set="1">1</button><button data-set="128">128</button><button data-set="256">256</button><button data-set="512">512</button></div></div>
  <div class="rqvalues">历史长度 N = 4,096　候选数 C = 128</div>
  <figure id="fig-11" data-fig="图 17"><div class="plate p1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 335" role="img" aria-label="同一请求中，STCA 和 HELIX 的历史注意力配对数随候选数变化" class="r-panel arch"><title>同一请求中，STCA 和 HELIX 的历史注意力配对数随候选数变化</title><defs></defs><text x="70" y="24" text-anchor="start" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="600" fill="#425958" >配对数 / 百万</text><path d="M620 24 h28" stroke="#42639b" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="657" y="24" text-anchor="start" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="640" fill="#42639b" >STCA</text><path d="M743 24 h28" stroke="#087c72" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="780" y="24" text-anchor="start" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="640" fill="#087c72" >HELIX</text><path d="M80 273.0 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="273.0" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="0">0</text><text x="80.0" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >0</text><path d="M80 218.5 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="218.5" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="1">15</text><text x="277.5" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >128</text><path d="M80 164.0 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="164.0" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="2">30</text><text x="475.0" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >256</text><path d="M80 109.5 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="109.5" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="3">45</text><text x="672.5" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >384</text><path d="M80 55.0 H870" stroke="#d7e1e6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="63" y="55.0" text-anchor="end" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" data-grid="4">60</text><text x="870.0" y="292" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" font-weight="500" fill="#425958" >512</text><path d="M80 55 V273 H870" stroke="#96a9b9" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1"/><text x="475" y="318" text-anchor="middle" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="600" fill="#425958" >同一请求的候选数 C</text><path data-series="s" d="M80 273 L870 90.12834559999999" stroke="#42639b" stroke-width="3.2" stroke-linecap="round" fill="none"/><path data-series="h" d="M80 207.2804992 L870 161.5625856" stroke="#087c72" stroke-width="3.2" stroke-linecap="round" fill="none"/><g data-cross="yes" transform="translate(458.5416666666667 185.37399893333333)" opacity="1"><circle cx="0" cy="0" r="6.2" fill="#ffffff" stroke="#b45a1a" stroke-width="2.6"/><text x="0" y="-20" text-anchor="middle" dominant-baseline="central" font-family="Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="15" font-weight="650" fill="#b45a1a" data-cross-label="yes">C ≈ 245.3</text></g><g data-focus="yes" transform="translate(277.5 0)"><path d="M0 55 V273" stroke="#90a0b2" stroke-width="1.5" stroke-dasharray="4 4"/><circle data-spot="0" cx="0" cy="227.2820864" r="5.4" fill="#42639b" stroke="white" stroke-width="1.6"/><circle data-spot="1" cx="0" cy="195.85102080000001" r="5.4" fill="#087c72" stroke="white" stroke-width="1.6"/></g></svg></div><figcaption><b>图 17</b><span id="rqcap" aria-live="polite">C = 128 时，HELIX 比 STCA 多 8,650,752 对。按当前配置，候选数从 246 起，HELIX 的配对数更少。</span></figcaption></figure>
- <div class="scroll rqtable"><table><thead><tr><th>方法</th><th>共享项 U</th><th>边际项 V</th><th>请求合计</th></tr></thead><tbody><tr data-model="0"><td><a href="#arch-12">STCA</a><small>单查询，三层读取</small></td><td>0</td><td>98,304</td><td>12,582,912</td></tr><tr data-model="1"><td><a href="#arch-13">OneTrans</a><small>保留尾部，因果读取</small></td><td>16,715,264</td><td>311,296</td><td>56,561,152</td></tr><tr data-model="2"><td><a href="#arch-14">HyFormer</a><small>8 条语义查询</small></td><td>0</td><td>786,432</td><td>100,663,296</td></tr><tr data-model="3"><td><a href="#arch-15">MixFormer</a><small>每个头一条查询</small></td><td>0</td><td>98,304</td><td>12,582,912</td></tr><tr data-model="4"><td><a href="#arch-16">HELIX</a><small>先压缩，再读缓存</small></td><td>18,087,936</td><td>24,576</td><td>21,233,664</td></tr></tbody></table></div>
+ <div class="scroll rqtable" id="cost-table"><table><thead><tr><th>方法</th><th>共享项 U</th><th>边际项 V</th><th>请求合计</th></tr></thead><tbody><tr data-model="0"><td><a href="#arch-12">STCA</a><small>单查询，三层读取</small></td><td>0</td><td>98,304</td><td>12,582,912</td></tr><tr data-model="1"><td><a href="#arch-13">OneTrans</a><small>保留尾部，因果读取</small></td><td>16,715,264</td><td>311,296</td><td>56,561,152</td></tr><tr data-model="2"><td><a href="#arch-14">HyFormer</a><small>8 条语义查询</small></td><td>0</td><td>786,432</td><td>100,663,296</td></tr><tr data-model="3"><td><a href="#arch-15">MixFormer</a><small>每个头一条查询</small></td><td>0</td><td>98,304</td><td>12,582,912</td></tr><tr data-model="4"><td><a href="#arch-16">HELIX</a><small>先压缩，再读缓存</small></td><td>18,087,936</td><td>24,576</td><td>21,233,664</td></tr></tbody></table></div>
  <p class="foot">单路历史，宽度 D = 256，查询头 H = 8，每头 32 维。STCA、HyFormer、MixFormer 和 OneTrans 各取 3 层。非序列位置 T = 8，HyFormer 的语义查询 M = 8。OneTrans 和 HELIX 按 N → 512 → 256 → 128 保留历史。HELIX 另有 3 层缓存解码。</p><p class="foot">只计涉及用户历史的有效 Q–K 分数，含所有查询头。忽略非序列内部注意力、候选相关序列、各类投影、FFN、路由与访存。假定请求内纯用户计算能完全共享。各模型的层数、参数量与表达能力没有对齐，结果不能推断延迟或效果。</p>
- <details class="countwhy"><summary><strong>推导</strong><span>五种架构的共享项与边际项</span></summary><div class="detail"><ol class="steps"><li><b>STCA 与 MixFormer</b>　STCA 每层有一条候选查询，拆为 H 头。MixFormer 有 H 个特征头，每头一条查询。二者每个候选均产生 3HN 个分数，形成查询和更新特征的过程不同。</li><li><b>HyFormer</b>　示例选择逐事件 SwiGLU 编码和 8 条语义查询，每个候选产生 3HMN 个分数。若改用完整 Transformer 编码，用户侧还需加上序列自注意力。</li><li><b>OneTrans</b>　第 ℓ 层有 n 个输入历史位置，只保留尾部 r 行查询。每头用户侧读取数为 r(2n−r+1)/2，每候选另计 Tn。三层依次代入 (N,512)、(512,256)、(256,128)，再乘 H。</li><li><b>HELIX</b>　每轮保留的 r 行都可读本层 n 个有效键，每头一次性计算 nr 对。三轮后得到 128 个缓存位置。每个候选再做 3HT × 128 对读取。</li></ol>
+ <details class="countwhy" id="cost-proof"><summary><strong>推导</strong><span>五种架构的共享项与边际项</span></summary><div class="detail"><ol class="steps"><li><b>STCA 与 MixFormer</b>　STCA 每层有一条候选查询，拆为 H 头。MixFormer 有 H 个特征头，每头一条查询。二者每个候选均产生 3HN 个分数，形成查询和更新特征的过程不同。</li><li><b>HyFormer</b>　示例选择逐事件 SwiGLU 编码和 8 条语义查询，每个候选产生 3HMN 个分数。若改用完整 Transformer 编码，用户侧还需加上序列自注意力。</li><li><b>OneTrans</b>　第 ℓ 层有 n 个输入历史位置，只保留尾部 r 行查询。每头用户侧读取数为 r(2n−r+1)/2，每候选另计 Tn。三层依次代入 (N,512)、(512,256)、(256,128)，再乘 H。</li><li><b>HELIX</b>　每轮保留的 r 行都可读本层 n 个有效键，每头一次性计算 nr 对。三轮后得到 128 个缓存位置。每个候选再做 3HT × 128 对读取。</li></ol>
  <p>设单候选直接读取全历史需要 V₁ 对，读取缓存需要 V₂ 对。若 V₁ &gt; V₂，采用压缩的配对数优势成立于 C &gt; U / (V₁ − V₂)。图注取严格满足该条件的最小正整数。</p></div></details>
  
 <p>当 N = 4,096 时，直接读取的单候选配对数为 98,304，读取压缩缓存为 24,576，后者另有 18,087,936 对共享编码成本。按该配置，同一请求达到 246 个候选时，HELIX 的历史配对总数首次低于 STCA。</p>
@@ -644,4 +692,4 @@ keywords: [推荐系统, 精排, 推荐排序模型结构图谱, 特征交叉, �
 </ol></section>
 <dialog id="rk-view" aria-label="查看插图"><div class="vtools"><span></span><button type="button" data-zoom>放大</button><button type="button" data-save>下载 SVG</button><button type="button" data-close>关闭</button></div><div class="zoomstage"></div><p class="va"></p></dialog>
 </div>
-<script src="/assets/notes/ranking-models/reader.js?v=20261216-4" defer></script>
+<script src="/assets/notes/ranking-models/reader.js?v=20261216-5" defer></script>
