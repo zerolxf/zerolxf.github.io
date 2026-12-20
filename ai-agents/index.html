@@ -1,16 +1,16 @@
 ---
 layout: library
 title: AI 与 Agent 精读
-description: Addy Osmani、Thariq Shihipar、Elad Gil 与 Google Research 关于 AI 和 Agent 的中文精读。按作者、主题或中英文标题查找文章，逐篇阅读讲解、实践推演与原文。
+description: Addy Osmani、Thariq Shihipar 与 Elad Gil 关于 AI 和 Agent 的中文精读。按作者、主题或中英文标题查找文章，逐篇阅读讲解、实践推演与原文。
 permalink: /ai-agents/
 ---
 {% assign items = site.readings | sort: 'date' | reverse %}
-{% assign authors = 'Addy Osmani,Thariq Shihipar,Elad Gil,Peggy Bui' | split: ',' %}
+{% assign authors = 'Addy Osmani,Thariq Shihipar,Elad Gil' | split: ',' %}
 {% assign subjects = items | map: 'topic' | uniq | sort %}
 <section class="intro collection" aria-labelledby="title">
   <div>
     <h1 id="title">AI 与 Agent<span aria-hidden="true" class="stamp">精读</span></h1>
-    <p>{{ items.size }} 篇中文解读。</p>
+    <p>三位作者，{{ items.size }} 篇中文解读。</p>
     <div class="range"><time datetime="2025-12-14">2025.12.14</time> — <time datetime="2026-12-18">2026.12.18</time></div>
   </div>
 </section>
@@ -41,7 +41,7 @@ permalink: /ai-agents/
   <div class="results" hidden><span role="status"></span><button type="button" id="clear">清除筛选</button></div>
   <ol id="entries">
     {% for item in items %}
-    <li data-topic="{{ item.author | split: ' ' | first | downcase }}" data-subject="{{ item.topic | escape }}" data-keywords="{{ item.source_title | escape }} {{ item.editions | map: 'title' | join: ' ' | escape }} {{ item.coauthors | escape }} {% if item.author == 'Thariq Shihipar' %}trq212{% elsif item.author == 'Elad Gil' %}eladgil{% elsif item.author == 'Peggy Bui' %}Google Research Peggy Bui{% else %}addyosmani{% endif %}">
+    <li data-topic="{{ item.author | split: ' ' | first | downcase }}" data-subject="{{ item.topic | escape }}" data-keywords="{{ item.source_title | escape }} {{ item.editions | map: 'title' | join: ' ' | escape }} {{ item.coauthors | escape }} {% if item.author == 'Thariq Shihipar' %}trq212{% elsif item.author == 'Elad Gil' %}eladgil{% else %}addyosmani{% endif %}">
       <a href="{{ item.url }}">
         <div class="summary">
           <h2>{{ item.title | escape }}</h2>
@@ -60,7 +60,7 @@ permalink: /ai-agents/
 </section>
 <details class="scope">
   <summary>收录范围与来源</summary>
-  <p>专题最初收录 <a href="https://addyosmani.com/blog/">Addy Osmani</a>（<a href="https://x.com/addyosmani">@addyosmani</a>）和 <a href="https://www.thariq.io/blog/">Thariq Shihipar</a>（<a href="https://x.com/trq212">@trq212</a>）在 2025 年 12 月 14 日至 2026 年 12 月 14 日之间发表、能核对正文的 AI 与 Agent 相关文章。两篇 Google 工程经验标为延伸阅读。另收录 <a href="https://blog.eladgil.com/">Elad Gil</a>（<a href="https://x.com/eladgil">@eladgil</a>）于北京时间 2026 年 12 月 18 日发表的 2027 年 AI 展望。Google Research 专文由 Peggy Bui 与 Andy Gao 合著，按第一作者筛选。</p>
+  <p>专题最初收录 <a href="https://addyosmani.com/blog/">Addy Osmani</a>（<a href="https://x.com/addyosmani">@addyosmani</a>）和 <a href="https://www.thariq.io/blog/">Thariq Shihipar</a>（<a href="https://x.com/trq212">@trq212</a>）在 2025 年 12 月 14 日至 2026 年 12 月 14 日之间发表、能核对正文的 AI 与 Agent 相关文章。两篇 Google 工程经验标为延伸阅读。另收录 <a href="https://blog.eladgil.com/">Elad Gil</a>（<a href="https://x.com/eladgil">@eladgil</a>）于北京时间 2026 年 12 月 18 日发表的 2027 年 AI 展望。</p>
   <p>来源包括个人博客、<a href="https://addyosmani.com/notes/">模型试用笔记</a>、<a href="https://claude.dev/">Claude 开发者博客</a>、Claude 官网、X 长文和 Substack。相同或高度重合的版本合并讲解。目录日期采用主链接的发布日期，X 按北京时间计算。</p>
   <p>X 长文通过公开转载核对，Substack 的两篇独立文章依据公开存档整理。部分平台无法完整检索，可能有遗漏。短帖、转发和访谈未单独收录。</p>
   <p>中文解读概括原文论点和例子。每篇末尾的「实践推演」是为帮助理解而设计的延伸示例。价格、模型能力和评测结果均以原文发表时的条件为准。</p>
